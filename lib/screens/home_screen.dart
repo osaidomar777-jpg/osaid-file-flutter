@@ -191,6 +191,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   item: item,
                   settings: settings,
                   onOpenDownloads: widget.onOpenDownloads,
+                  onOpenSettings: widget.onOpenSettings,
                 ),
               ),
           ],
@@ -822,12 +823,14 @@ class _ResultCard extends StatefulWidget {
   final AnalysisItem item;
   final SettingsProvider settings;
   final VoidCallback onOpenDownloads;
+  final VoidCallback onOpenSettings;
 
   const _ResultCard({
     super.key,
     required this.item,
     required this.settings,
     required this.onOpenDownloads,
+    required this.onOpenSettings,
   });
 
   @override
