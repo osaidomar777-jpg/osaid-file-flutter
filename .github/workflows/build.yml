@@ -40,6 +40,8 @@ jobs:
         run: |
           cp ios_bridge/Info.plist ios/Runner/Info.plist
           cp ios_bridge/Podfile ios/Podfile
+          rm -rf ios/Runner/Assets.xcassets/AppIcon.appiconset
+          cp -R ios_bridge/AppIcon.appiconset ios/Runner/Assets.xcassets/
           python3 - <<'PY'
           import pathlib
           import re
