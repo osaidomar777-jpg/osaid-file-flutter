@@ -1,4 +1,4 @@
-import 'formatters.dart';
+import '../core/formatters.dart';
 
 enum QualityKind { video, audio, image, file }
 
