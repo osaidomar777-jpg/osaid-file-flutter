@@ -14,6 +14,44 @@ class AppTheme {
   static const Color textPrimary = Color(0xFFF8FAFC);
   static const Color textSecondary = Color(0xFF94A3B8);
 
+  // ألوان الثيم الفاتح — نفس واجهات Osaid File في لقطة المستخدم:
+  // خلفية بيضاء/زرقاء باهتة، بطاقات بيضاء، أزرق #2563EB و #0EA5E9.
+  static const Color lightBackgroundTop = Color(0xFFF8FAFF);
+  static const Color lightBackgroundBottom = Color(0xFFDBEAFE);
+  static const Color primaryBlue = Color(0xFF2563EB);
+  static const Color lightBlue = Color(0xFF0EA5E9);
+  static const Color lightTextPrimary = Color(0xFF0F172A);
+  static const Color lightTextSecondary = Color(0xFF64748B);
+  static const Color lightBorder = Color(0xFFE2E8F0);
+  static const Color lightFieldFill = Color(0xFFF1F5F9);
+
+  static bool isLight(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.light;
+
+  static Color textPrimaryOf(BuildContext context) =>
+      isLight(context) ? lightTextPrimary : textPrimary;
+
+  static Color textSecondaryOf(BuildContext context) =>
+      isLight(context) ? lightTextSecondary : textSecondary;
+
+  static Color cardOf(BuildContext context) =>
+      isLight(context) ? Colors.white : cardSurface;
+
+  static Color fieldFillOf(BuildContext context) => isLight(context)
+      ? lightFieldFill
+      : Colors.black.withOpacity(0.22);
+
+  static Color chipFillOf(BuildContext context) => isLight(context)
+      ? const Color(0xFFE2E8F0)
+      : Colors.black.withOpacity(0.18);
+
+  static Color navBarOf(BuildContext context) =>
+      isLight(context) ? Colors.white : bgNavy;
+
+  static Color borderOf(BuildContext context) => isLight(context)
+      ? lightBorder
+      : Colors.white.withOpacity(0.08);
+
   static LinearGradient get brandGradient => const LinearGradient(
         begin: Alignment.topRight,
         end: Alignment.bottomLeft,
@@ -25,6 +63,37 @@ class AppTheme {
         end: Alignment.centerLeft,
         colors: [accentCyan, Color(0xFF0EA5E9)],
       );
+
+  static ThemeData get lightTheme {
+    return ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.light,
+      scaffoldBackgroundColor: lightBackgroundTop,
+      colorScheme: const ColorScheme.light(
+        primary: primaryBlue,
+        secondary: lightBlue,
+        surface: Colors.white,
+        onSurface: lightTextPrimary,
+        error: Color(0xFFDC2626),
+      ),
+      fontFamily: 'Roboto',
+      appBarTheme: const AppBarTheme(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        centerTitle: false,
+        titleTextStyle: TextStyle(
+          color: lightTextPrimary,
+          fontSize: 20,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+      snackBarTheme: const SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: Color(0xFF0F172A),
+        contentTextStyle: TextStyle(color: Colors.white),
+      ),
+    );
+  }
 
   static ThemeData get darkTheme {
     return ThemeData(
@@ -128,6 +197,86 @@ class ProBackground extends StatelessWidget {
   }
 }
 
+/// خلفية Osaid File الفاتحة: تدرج أبيض/أزرق باهت مع دوائر زرقاء شاحبة
+/// في الأعلى والأسفل — كما في لقطات واجهات التطبيق.
+class LightBackground extends StatelessWidget {
+  final Widget child;
+  const LightBackground({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Color(0xFFFFFFFF),
+                AppTheme.lightBackgroundTop,
+                AppTheme.lightBackgroundBottom,
+              ],
+            ),
+          ),
+        ),
+        Positioned(
+          top: -110,
+          left: -70,
+          child: Container(
+            width: 320,
+            height: 320,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: RadialGradient(
+                colors: [
+                  AppTheme.lightBlue.withOpacity(0.16),
+                  Colors.transparent,
+                ],
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          top: 140,
+          right: -110,
+          child: Container(
+            width: 300,
+            height: 300,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: RadialGradient(
+                colors: [
+                  AppTheme.primaryBlue.withOpacity(0.10),
+                  Colors.transparent,
+                ],
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          bottom: -130,
+          left: -80,
+          child: Container(
+            width: 340,
+            height: 340,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: RadialGradient(
+                colors: [
+                  AppTheme.lightBlue.withOpacity(0.12),
+                  Colors.transparent,
+                ],
+              ),
+            ),
+          ),
+        ),
+        SafeArea(child: child),
+      ],
+    );
+  }
+}
+
 class _ProBackgroundPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
@@ -182,6 +331,9 @@ class GlassCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // في الثيم الفاتح تصبح البطاقة بيضاء بظل خفيف؛ وفي الداكن تبقى
+    // زجاجية كما كانت، دون أي تغيير على الثيم الداكن الحالي.
+    final isLight = AppTheme.isLight(context);
     return ClipRRect(
       borderRadius: BorderRadius.circular(20),
       child: BackdropFilter(
@@ -189,15 +341,22 @@ class GlassCard extends StatelessWidget {
         child: Container(
           padding: padding,
           decoration: BoxDecoration(
-            color: AppTheme.cardSurface.withOpacity(0.68),
+            color: isLight
+                ? Colors.white.withOpacity(0.94)
+                : AppTheme.cardSurface.withOpacity(0.68),
             borderRadius: BorderRadius.circular(20),
             border: Border.all(
-              color: borderColor ?? Colors.white.withOpacity(0.08),
+              color: borderColor ??
+                  (isLight
+                      ? AppTheme.lightBorder
+                      : Colors.white.withOpacity(0.08)),
               width: 1.1,
             ),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withOpacity(0.25),
+                color: isLight
+                    ? const Color(0xFF2563EB).withOpacity(0.08)
+                    : Colors.black.withOpacity(0.25),
                 blurRadius: 20,
                 offset: const Offset(0, 8),
               ),

@@ -18,11 +18,28 @@ class DownloadsScreen extends StatefulWidget {
   State<DownloadsScreen> createState() => _DownloadsScreenState();
 }
 
-enum _Filter { all, active, completed, failed }
+enum _Filter { all, active, completed, failed, cancelled }
+
+enum _KindFilter { all, video, audio, image }
 
 class _DownloadsScreenState extends State<DownloadsScreen> {
   final TextEditingController _searchController = TextEditingController();
   _Filter _filter = _Filter.all;
+  _KindFilter _kindFilter = _KindFilter.all;
+
+  @override
+  void initState() {
+    super.initState();
+    final kind = context.read<DownloadProvider>().downloadsKindFilter;
+    if (kind != null) {
+      _kindFilter = switch (kind) {
+        QualityKind.video => _KindFilter.video,
+        QualityKind.audio => _KindFilter.audio,
+        QualityKind.image => _KindFilter.image,
+        QualityKind.file => _KindFilter.all,
+      };
+    }
+  }
 
   @override
   void dispose() {
@@ -31,7 +48,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   }
 
   List<DownloadTask> _filtered(DownloadProvider provider) {
-    final query = _searchController.text.trim().toLowerCase();
+    final query = _searchController.text.trim();
     Iterable<DownloadTask> tasks = provider.tasks;
     switch (_filter) {
       case _Filter.active:
@@ -41,18 +58,30 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
         tasks = tasks.where((task) => task.status == TaskStatus.completed);
         break;
       case _Filter.failed:
-        tasks = tasks.where((task) =>
-            task.status == TaskStatus.failed ||
-            task.status == TaskStatus.cancelled);
+        tasks = tasks.where((task) => task.status == TaskStatus.failed);
+        break;
+      case _Filter.cancelled:
+        tasks = tasks.where((task) => task.status == TaskStatus.cancelled);
         break;
       case _Filter.all:
         break;
     }
+    switch (_kindFilter) {
+      case _KindFilter.video:
+        tasks = tasks.where((task) => task.kind == QualityKind.video);
+        break;
+      case _KindFilter.audio:
+        tasks = tasks.where((task) => task.kind == QualityKind.audio);
+        break;
+      case _KindFilter.image:
+        tasks = tasks.where((task) => task.kind == QualityKind.image);
+        break;
+      case _KindFilter.all:
+        break;
+    }
     if (query.isNotEmpty) {
       tasks = tasks.where((task) =>
-          task.title.toLowerCase().contains(query) ||
-          task.site.toLowerCase().contains(query) ||
-          task.url.toLowerCase().contains(query));
+          DownloadProvider.taskMatchesQuery(task, query));
     }
     return tasks.toList();
   }
@@ -65,7 +94,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
 
     return RefreshIndicator(
       color: AppTheme.accentCyan,
-      backgroundColor: AppTheme.bgNavy,
+      backgroundColor: AppTheme.cardOf(context),
       onRefresh: () async => setState(() {}),
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(
@@ -77,9 +106,15 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
           const SizedBox(height: 14),
           _summaryRow(provider),
           const SizedBox(height: 14),
+          if (provider.activeTasks.isNotEmpty) ...[
+            _activeHero(provider, settings),
+            const SizedBox(height: 14),
+          ],
           _searchField(),
           const SizedBox(height: 10),
           _filters(provider),
+          const SizedBox(height: 8),
+          _kindFilters(),
           const SizedBox(height: 16),
           if (tasks.isEmpty)
             _emptyState()
@@ -103,7 +138,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                         ? null
                         : () => _confirmClearCompleted(context, provider),
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: AppTheme.textSecondary,
+                      foregroundColor: AppTheme.textSecondaryOf(context),
                       side: BorderSide(color: Colors.white.withOpacity(0.14)),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
@@ -158,7 +193,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
               color: Colors.white, size: 24),
         ),
         const SizedBox(width: 12),
-        const Expanded(
+        Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -167,14 +202,14 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                 style: TextStyle(
                   fontSize: 21,
                   fontWeight: FontWeight.w800,
-                  color: AppTheme.textPrimary,
+                  color: AppTheme.textPrimaryOf(context),
                 ),
               ),
               Text(
                 'سجل محمّل Osaid File على هذا الآيفون',
                 style: TextStyle(
                   fontSize: 12,
-                  color: AppTheme.textSecondary,
+                  color: AppTheme.textSecondaryOf(context),
                 ),
               ),
             ],
@@ -237,7 +272,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 10.5, color: AppTheme.textSecondary),
+            style: TextStyle(fontSize: 10.5, color: AppTheme.textSecondaryOf(context)),
           ),
         ],
       ),
@@ -252,7 +287,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
       decoration: InputDecoration(
         hintText: 'ابحث في التنزيلات…',
         hintStyle: TextStyle(
-          color: AppTheme.textSecondary.withOpacity(0.6),
+          color: AppTheme.textSecondaryOf(context).withOpacity(0.6),
           fontSize: 12.5,
         ),
         prefixIcon: const Icon(Icons.search_rounded, size: 20),
@@ -266,11 +301,175 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                 },
               ),
         filled: true,
-        fillColor: Colors.black.withOpacity(0.22),
+        fillColor: AppTheme.fieldFillOf(context),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide.none,
         ),
+      ),
+    );
+  }
+
+  /// بطاقة التنزيل الجاري كما في لقطة المستخدم: دائرة تقدم بالنسبة
+  /// المئوية، اسم الملف، الحجم والسرعة والوقت المتبقي، إيقاف مؤقت وإلغاء.
+  Widget _activeHero(DownloadProvider provider, SettingsProvider settings) {
+    final task = provider.activeTasks.first;
+    final remaining = task.totalBytes != null && task.totalBytes! > 0
+        ? Formatters.remaining(
+            task.totalBytes! - task.receivedBytes, task.speed)
+        : '';
+    return GlassCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              SizedBox(
+                width: 84,
+                height: 84,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    SizedBox(
+                      width: 84,
+                      height: 84,
+                      child: CircularProgressIndicator(
+                        value: task.progress > 0 ? task.progress : null,
+                        strokeWidth: 7,
+                        backgroundColor:
+                            AppTheme.primaryBlue.withOpacity(0.15),
+                        valueColor: const AlwaysStoppedAnimation<Color>(
+                            AppTheme.primaryBlue),
+                      ),
+                    ),
+                    Text(
+                      '${(task.progress * 100).round()}%',
+                      style: const TextStyle(
+                          fontSize: 17, fontWeight: FontWeight.w800),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'جارٍ التحميل…',
+                      style: TextStyle(
+                          fontSize: 12, color: AppTheme.accentCyan),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      task.title.isEmpty ? task.url : task.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 14, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      task.sizeText +
+                          (task.speed > 0
+                              ? ' · ${Formatters.speed(task.speed)}'
+                              : ''),
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: AppTheme.textSecondaryOf(context),
+                      ),
+                    ),
+                    if (remaining.isNotEmpty)
+                      Text(
+                        'الوقت المتبقي: $remaining',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: AppTheme.textSecondaryOf(context),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: task.paused
+                      ? () => provider.resumeTask(task, settings)
+                      : () => provider.pauseTask(task),
+                  icon: Icon(
+                      task.paused
+                          ? Icons.play_arrow_rounded
+                          : Icons.pause_rounded,
+                      size: 18),
+                  label: Text(task.paused ? 'استئناف' : 'إيقاف مؤقت'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => provider.cancelTask(task),
+                  style: OutlinedButton.styleFrom(
+                      foregroundColor: AppTheme.accentRose),
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  label: const Text('إلغاء'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _kindFilters() {
+    final entries = [
+      (_KindFilter.all, 'كل الأنواع'),
+      (_KindFilter.video, 'فيديو'),
+      (_KindFilter.audio, 'صوت'),
+      (_KindFilter.image, 'صورة'),
+    ];
+    return SizedBox(
+      height: 36,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: entries.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        itemBuilder: (context, index) {
+          final entry = entries[index];
+          final selected = _kindFilter == entry.$1;
+          return InkWell(
+            borderRadius: BorderRadius.circular(18),
+            onTap: () => setState(() => _kindFilter = entry.$1),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+              decoration: BoxDecoration(
+                color: selected
+                    ? AppTheme.primaryBlue.withOpacity(0.14)
+                    : AppTheme.chipFillOf(context),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: selected
+                      ? AppTheme.primaryBlue
+                      : AppTheme.borderOf(context),
+                ),
+              ),
+              child: Text(
+                entry.$2,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected
+                      ? AppTheme.primaryBlue
+                      : AppTheme.textSecondaryOf(context),
+                ),
+              ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -281,6 +480,8 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
       (_Filter.active, 'قيد التنزيل', provider.activeTaskCount),
       (_Filter.completed, 'مكتملة', provider.completedTaskCount),
       (_Filter.failed, 'فاشلة', provider.failedTaskCount),
+      (_Filter.cancelled, 'ملغاة',
+          provider.tasks.where((t) => t.status == TaskStatus.cancelled).length),
     ];
     return SizedBox(
       height: 36,
@@ -314,7 +515,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                   fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                   color: selected
                       ? AppTheme.accentCyan
-                      : AppTheme.textSecondary,
+                      : AppTheme.textSecondaryOf(context),
                 ),
               ),
             ),
@@ -344,10 +545,10 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
             style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 6),
-          const Text(
+          Text(
             'الصق رابطاً في الرئيسية ثم اختر الجودة لتبدأ.',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
+            style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondaryOf(context)),
           ),
           const SizedBox(height: 14),
           FilledButton.icon(
@@ -374,7 +575,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: AppTheme.bgNavy,
+        backgroundColor: AppTheme.cardOf(context),
         title: const Text('مسح المكتملة'),
         content: const Text(
           'ستُزال التنزيلات المكتملة من السجل فقط، وتبقى ملفاتها في مجلد Osaid File.',
@@ -401,7 +602,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: AppTheme.bgNavy,
+        backgroundColor: AppTheme.cardOf(context),
         title: const Text('مسح السجل'),
         content: const Text(
           'سيُمسح كل السجل غير النشط. الملفات المحمّلة تبقى في مجلد Osaid File.',
@@ -434,8 +635,20 @@ class _TaskCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final provider = context.watch<DownloadProvider>();
-    final status = _statusInfo(task.status);
+    // يعيد بناء بطاقة هذه المهمة وحدها عند تغيّرها (NimbleClip:
+    // تتبع التقدم دون إعادة بناء القائمة كاملة).
+    return Selector<DownloadProvider, DownloadTask>(
+      selector: (_, provider) => provider.tasks.firstWhere(
+        (t) => t.id == task.id,
+        orElse: () => task,
+      ),
+      builder: (context, current, __) => _buildCard(context, current),
+    );
+  }
+
+  Widget _buildCard(BuildContext context, DownloadTask task) {
+    final provider = context.read<DownloadProvider>();
+    final status = _statusInfo(context, task.status);
     final isVideo = task.kind == QualityKind.video;
     final canPlay = isVideo &&
         task.status == TaskStatus.completed &&
@@ -469,14 +682,15 @@ class _TaskCard extends StatelessWidget {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         _chip(
+                          context,
                           status.$1,
                           status.$2,
                         ),
-                        if (task.site.isNotEmpty) _chip(task.site, null),
+                        if (task.site.isNotEmpty) _chip(context, task.site, null),
                         if (task.qualityLabel.isNotEmpty)
-                          _chip(task.qualityLabel, AppTheme.accentIndigo),
+                          _chip(context, task.qualityLabel, AppTheme.accentIndigo),
                         if (task.importedToGallery)
-                          _chip('في المعرض', AppTheme.accentEmerald),
+                          _chip(context, 'في المعرض', AppTheme.accentEmerald),
                       ],
                     ),
                   ],
@@ -523,8 +737,8 @@ class _TaskCard extends StatelessWidget {
                     task.sizeText,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        fontSize: 11, color: AppTheme.textSecondary),
+                    style: TextStyle(
+                        fontSize: 11, color: AppTheme.textSecondaryOf(context)),
                   ),
                 ),
                 if (task.speed > 0)
@@ -544,7 +758,7 @@ class _TaskCard extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               textDirection: TextDirection.ltr,
-              style: const TextStyle(fontSize: 10.5, color: AppTheme.textSecondary),
+              style: TextStyle(fontSize: 10.5, color: AppTheme.textSecondaryOf(context)),
             ),
           ],
           if (task.error != null && task.error!.isNotEmpty) ...[
@@ -578,7 +792,7 @@ class _TaskCard extends StatelessWidget {
                   context,
                   icon: Icons.ios_share_rounded,
                   label: 'مشاركة',
-                  color: AppTheme.textPrimary,
+                  color: AppTheme.textPrimaryOf(context),
                   onTap: () async {
                     final error = await provider.shareTask(task);
                     if (error != null && context.mounted) {
@@ -587,6 +801,18 @@ class _TaskCard extends StatelessWidget {
                   },
                 ),
               ],
+              if (task.isActive)
+                _action(
+                  context,
+                  icon: task.paused
+                      ? Icons.play_arrow_rounded
+                      : Icons.pause_rounded,
+                  label: task.paused ? 'استئناف' : 'إيقاف مؤقت',
+                  color: AppTheme.accentAmber,
+                  onTap: () => task.paused
+                      ? provider.resumeTask(task, settings)
+                      : provider.pauseTask(task),
+                ),
               if (task.isActive)
                 _action(
                   context,
@@ -602,7 +828,8 @@ class _TaskCard extends StatelessWidget {
                   icon: Icons.replay_rounded,
                   label: 'إعادة',
                   color: AppTheme.accentCyan,
-                  onTap: () => provider.retryTask(task, settings),
+                  onTap: () =>
+                      provider.retryTaskWithRefresh(task, settings),
                 ),
               const Spacer(),
               _action(
@@ -626,7 +853,7 @@ class _TaskCard extends StatelessWidget {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: AppTheme.bgNavy,
+        backgroundColor: AppTheme.cardOf(context),
         title: const Text('حذف التنزيل'),
         content: const Text(
           'سيُحذف السجل والملف من مجلد Osaid File. لا يمكن التراجع.',
@@ -724,8 +951,8 @@ class _TaskCard extends StatelessWidget {
     );
   }
 
-  Widget _chip(String text, Color? color) {
-    final effective = color ?? AppTheme.textSecondary;
+  Widget _chip(BuildContext context, String text, Color? color) {
+    final effective = color ?? AppTheme.textSecondaryOf(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
@@ -743,13 +970,13 @@ class _TaskCard extends StatelessWidget {
     );
   }
 
-  (String, Color) _statusInfo(TaskStatus status) {
+  (String, Color) _statusInfo(BuildContext context, TaskStatus status) {
     return switch (status) {
       TaskStatus.queued => ('بالانتظار', AppTheme.accentAmber),
       TaskStatus.downloading => ('قيد التنزيل', AppTheme.accentCyan),
       TaskStatus.completed => ('مكتمل', AppTheme.accentEmerald),
       TaskStatus.failed => ('فشل', AppTheme.accentRose),
-      TaskStatus.cancelled => ('ملغى', AppTheme.textSecondary),
+      TaskStatus.cancelled => ('ملغى', AppTheme.textSecondaryOf(context)),
     };
   }
 }

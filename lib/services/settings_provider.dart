@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/media_models.dart';
@@ -11,6 +11,14 @@ class SettingsProvider extends ChangeNotifier {
   static const _keyAutoPaste = 'osaid.autoPasteClipboard';
   static const _keyAutoImport = 'osaid.autoImportPhotos';
   static const _keyKeepAwake = 'osaid.keepScreenOn';
+  static const _keyThemeMode = 'osaid.themeMode';
+  static const _keyWifiOnly = 'osaid.wifiOnlyDownloads';
+  static const _keySaveSubtitles = 'osaid.saveSubtitles';
+  static const _keyTagAudio = 'osaid.tagAudioFiles';
+  static const _keySaveFolder = 'osaid.saveFolderName';
+  static const _keyMaxConcurrent = 'osaid.maxConcurrentDownloads';
+
+  static const List<String> themeModes = ['light', 'dark'];
 
   static const List<String> qualityPreferences = [
     'best',
@@ -29,7 +37,13 @@ class SettingsProvider extends ChangeNotifier {
   bool _autoPasteClipboard = true;
   bool _autoImportPhotos = true;
   bool _keepScreenOn = true;
+  String _themeMode = 'light';
   bool _isCheckingPc = false;
+  bool _wifiOnlyDownloads = false;
+  bool _saveSubtitles = false;
+  bool _tagAudioFiles = true;
+  String _saveFolderName = '';
+  int _maxConcurrentDownloads = 1;
 
   bool get loaded => _loaded;
   String get pcHost => _pcHost;
@@ -39,6 +53,24 @@ class SettingsProvider extends ChangeNotifier {
   bool get autoImportPhotos => _autoImportPhotos;
   bool get keepScreenOn => _keepScreenOn;
   bool get isCheckingPc => _isCheckingPc;
+  String get themeModeValue => _themeMode;
+
+  /// الفاتح هو الافتراضي — نفس واجهات Osaid File البيضاء/الزرقاء.
+  bool get isLightTheme => _themeMode == 'light';
+  ThemeMode get themeMode =>
+      isLightTheme ? ThemeMode.light : ThemeMode.dark;
+
+  /// التنزيل على Wi-Fi فقط (NimbleClip): عند التفعيل تنتظر المهام
+  /// حتى يتوفر اتصال Wi-Fi/كبل، وتُستأنف وحدها.
+  bool get wifiOnlyDownloads => _wifiOnlyDownloads;
+  /// حفظ ترجمة يوتيوب .srt بجانب الفيديو (NimbleClip).
+  bool get saveSubtitles => _saveSubtitles;
+  /// إضافة العنوان/الفنان إلى الصوت M4A (NimbleClip).
+  bool get tagAudioFiles => _tagAudioFiles;
+  /// مجلد فرعي داخل مجلد Osaid File لحفظ التنزيلات (فارغ = الافتراضي).
+  String get saveFolderName => _saveFolderName;
+  /// عدد التنزيلات المتزامنة في الطابور الواحد 1-5 (NimbleClip).
+  int get maxConcurrentDownloads => _maxConcurrentDownloads;
 
   bool get hasPcHost => _pcHost.trim().isNotEmpty;
 
@@ -69,6 +101,16 @@ class SettingsProvider extends ChangeNotifier {
     _autoPasteClipboard = prefs.getBool(_keyAutoPaste) ?? true;
     _autoImportPhotos = prefs.getBool(_keyAutoImport) ?? true;
     _keepScreenOn = prefs.getBool(_keyKeepAwake) ?? true;
+    _themeMode = prefs.getString(_keyThemeMode) ?? 'light';
+    if (!themeModes.contains(_themeMode)) _themeMode = 'light';
+    _wifiOnlyDownloads = prefs.getBool(_keyWifiOnly) ?? false;
+    _saveSubtitles = prefs.getBool(_keySaveSubtitles) ?? false;
+    _tagAudioFiles = prefs.getBool(_keyTagAudio) ?? true;
+    _saveFolderName = prefs.getString(_keySaveFolder) ?? '';
+    _maxConcurrentDownloads = prefs.getInt(_keyMaxConcurrent) ?? 1;
+    if (_maxConcurrentDownloads < 1 || _maxConcurrentDownloads > 5) {
+      _maxConcurrentDownloads = 1;
+    }
     _loaded = true;
     notifyListeners();
   }
@@ -89,6 +131,59 @@ class SettingsProvider extends ChangeNotifier {
     _preferredQuality = value;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_keyPreferredQuality, value);
+    notifyListeners();
+  }
+
+  Future<void> setThemeMode(String value) async {
+    if (!themeModes.contains(value)) return;
+    _themeMode = value;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyThemeMode, value);
+    notifyListeners();
+  }
+
+  Future<void> setWifiOnlyDownloads(bool value) async {
+    _wifiOnlyDownloads = value;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyWifiOnly, value);
+    notifyListeners();
+  }
+
+  Future<void> setSaveSubtitles(bool value) async {
+    _saveSubtitles = value;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keySaveSubtitles, value);
+    notifyListeners();
+  }
+
+  Future<void> setTagAudioFiles(bool value) async {
+    _tagAudioFiles = value;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyTagAudio, value);
+    notifyListeners();
+  }
+
+  /// يطبّع اسم المجلد الفرعي: أحرف وأرقام ومسافات وشرطة فقط، بلا مسارات.
+  static String normalizeSaveFolder(String value) {
+    var clean = value.trim().replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+    clean = clean.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (clean.length > 40) clean = clean.substring(0, 40).trim();
+    if (clean == '.' || clean == '..') return '';
+    return clean;
+  }
+
+  Future<void> setSaveFolderName(String value) async {
+    _saveFolderName = normalizeSaveFolder(value);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keySaveFolder, _saveFolderName);
+    notifyListeners();
+  }
+
+  Future<void> setMaxConcurrentDownloads(int value) async {
+    if (value < 1 || value > 5) return;
+    _maxConcurrentDownloads = value;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_keyMaxConcurrent, value);
     notifyListeners();
   }
 
@@ -163,8 +258,13 @@ class SettingsProvider extends ChangeNotifier {
           analysis.qualities.first.id;
     }
     if (_preferredQuality == 'best') {
-      return (analysis.bestVideo ?? analysis.image ?? analysis.bestAudio)!
-          .id;
+      // الفيديو أولاً، ثم الصوت، ثم الصورة: لا تفوز صورة الملصق
+      // على فيديو أو صوت موجودين فعلاً.
+      final best = analysis.bestVideo ??
+          analysis.bestAudio ??
+          analysis.image ??
+          (analysis.qualities.isNotEmpty ? analysis.qualities.first : null);
+      return best?.id ?? '';
     }
     final height = int.tryParse(_preferredQuality);
     if (height != null) {
@@ -174,6 +274,11 @@ class SettingsProvider extends ChangeNotifier {
         ..sort((a, b) => b.height.compareTo(a.height));
       if (candidates.isNotEmpty) return candidates.first.id;
     }
-    return (analysis.bestVideo ?? analysis.qualities.first).id;
+    return (analysis.bestVideo ??
+            analysis.bestAudio ??
+            analysis.image ??
+            (analysis.qualities.isNotEmpty ? analysis.qualities.first : null))
+        ?.id ??
+        '';
   }
 }

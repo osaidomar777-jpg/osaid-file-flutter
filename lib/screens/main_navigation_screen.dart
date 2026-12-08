@@ -7,6 +7,7 @@ import '../theme/app_theme.dart';
 import 'downloads_screen.dart';
 import 'home_screen.dart';
 import 'media_bridge_screen.dart';
+import 'my_files_screen.dart';
 import 'settings_screen.dart';
 import 'text_bridge_screen.dart';
 
@@ -46,7 +47,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 
   void _goTo(int index) {
     setState(() => _index = index);
-    if (index == 2 || index == 3) {
+    if (index == 3 || index == 4) {
       _refreshBridge();
     }
   }
@@ -54,13 +55,16 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   @override
   Widget build(BuildContext context) {
     final bridge = context.read<UsbBridgeService>();
+    final settings = context.watch<SettingsProvider>();
 
     final screens = <Widget>[
       HomeScreen(
-        onOpenSettings: () => _goTo(4),
+        onOpenSettings: () => _goTo(5),
         onOpenDownloads: () => _goTo(1),
+        onOpenMyFiles: () => _goTo(2),
       ),
       DownloadsScreen(onStartNew: () => _goTo(0)),
+      const MyFilesScreen(),
       MediaBridgeScreen(
         bridge: bridge,
         scanResult: _scanResult,
@@ -75,14 +79,16 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       const SettingsScreen(),
     ];
 
+    final body = IndexedStack(
+      index: _index,
+      children: screens,
+    );
+
     return Scaffold(
       backgroundColor: Colors.transparent,
-      body: ProBackground(
-        child: IndexedStack(
-          index: _index,
-          children: screens,
-        ),
-      ),
+      body: settings.isLightTheme
+          ? LightBackground(child: body)
+          : ProBackground(child: body),
       bottomNavigationBar: _BottomBar(
         index: _index,
         onChanged: _goTo,
@@ -106,6 +112,7 @@ class _BottomBar extends StatelessWidget {
   static const _items = [
     (Icons.bolt_rounded, 'الرئيسية'),
     (Icons.download_rounded, 'التنزيلات'),
+    (Icons.folder_rounded, 'ملفاتي'),
     (Icons.perm_media_rounded, 'الوسائط'),
     (Icons.article_rounded, 'النصوص'),
     (Icons.settings_rounded, 'الإعدادات'),
@@ -115,9 +122,9 @@ class _BottomBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: AppTheme.bgNavy.withOpacity(0.96),
+        color: AppTheme.navBarOf(context).withOpacity(0.96),
         border: Border(
-          top: BorderSide(color: Colors.white.withOpacity(0.07)),
+          top: BorderSide(color: AppTheme.borderOf(context)),
         ),
         boxShadow: [
           BoxShadow(
@@ -160,7 +167,7 @@ class _BottomBar extends StatelessWidget {
                                 size: 22,
                                 color: index == i
                                     ? AppTheme.accentCyan
-                                    : AppTheme.textSecondary,
+                                    : AppTheme.textSecondaryOf(context),
                               ),
                               if (i == 1 && activeDownloads > 0)
                                 Positioned(
@@ -198,7 +205,7 @@ class _BottomBar extends StatelessWidget {
                                 : FontWeight.w500,
                             color: index == i
                                 ? AppTheme.accentCyan
-                                : AppTheme.textSecondary,
+                                : AppTheme.textSecondaryOf(context),
                           ),
                         ),
                       ],

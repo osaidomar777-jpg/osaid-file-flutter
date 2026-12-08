@@ -1,25 +1,33 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
+import '../core/formatters.dart';
 import '../core/url_helper.dart';
 import '../models/media_models.dart';
+import 'html_media_parser.dart';
 import 'pc_bridge_service.dart';
 import 'storage_service.dart';
 
 /// محرك التحليل في Osaid File:
 /// - عبر برنامج الكمبيوتر (yt-dlp) لكل المنصات مع الجودة والحجم.
-/// - محلياً للروابط المباشرة وصفحات Open Graph.
+/// - على الجهاز: يوتيوب عبر youtube_explode_dart، والروابط المباشرة
+///   وصفحات HTML عبر محلّل الوسائط المضمّن.
+/// - جسر الكمبيوتر يبقى هو المسار الأقوى للمنصات المحمية، ولا يُكسر.
 class ExtractorService {
   static const String _userAgent =
       'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
 
   final PcBridgeService pc;
   final http.Client _client;
+  final YoutubeExplode? _youtube;
 
-  ExtractorService({PcBridgeService? pc, http.Client? client})
+  ExtractorService({PcBridgeService? pc, http.Client? client, YoutubeExplode? youtube})
       : pc = pc ?? PcBridgeService(),
-        _client = client ?? http.Client();
+        _client = client ?? http.Client(),
+        _youtube = youtube;
 
   Future<MediaAnalysis> analyze(String url, {String? pcHost}) async {
     final host = pcHost?.trim() ?? '';
@@ -30,18 +38,19 @@ class ExtractorService {
         final analysis = _fromPc(url, result);
         if (analysis.qualities.isNotEmpty) return analysis;
       } catch (error) {
-        final fallback = await _localAnalysis(url);
+        final fallback = await _localOrYouTube(url);
         if (fallback != null) return fallback;
         throw Exception(_friendlyPcError(error));
       }
     }
 
-    final local = await _localAnalysis(url);
+    final local = await _localOrYouTube(url);
     if (local != null) return local;
 
     if (UrlHelper.isYouTube(url)) {
       throw Exception(
-        'يوتيوب يحتاج تشغيل برنامج Osaid File على الكمبيوتر المتصل بنفس شبكة Wi-Fi.\n'
+        'تعذّر تحليل رابط يوتيوب على الجهاز.\n'
+        'شغّل برنامج Osaid File على الكمبيوتر المتصل بنفس شبكة Wi-Fi.\n'
         'افتح الإعدادات ← جسر الكمبيوتر ← «اكتشاف تلقائي» ثم أعد المحاولة.',
       );
     }
@@ -56,10 +65,119 @@ class ExtractorService {
     );
   }
 
+  /// التحليل المحلي: يوتيوب أولاً عبر youtube_explode_dart، ثم الروابط
+  /// المباشرة وصفحات HTML. أي فشل هنا يعيد null فيجرّب المتصل المسار التالي.
+  Future<MediaAnalysis?> _localOrYouTube(String url) async {
+    if (UrlHelper.isYouTube(url)) {
+      final fromYouTube = await _tryYouTube(url);
+      if (fromYouTube != null) return fromYouTube;
+    }
+    return _localAnalysis(url);
+  }
+
   Future<MediaAnalysis?> _localAnalysis(String url) async {
     final direct = await _tryDirect(url);
     if (direct != null) return direct;
     return _tryPage(url);
+  }
+
+  /// تحليل يوتيوب على الجهاز مباشرة عبر youtube_explode_dart:
+  /// العنوان والصورة المصغّرة والمدة، وتيارات muxed (فيديو+صوت معاً)
+  /// بجوداتها، وتيارات صوت فقط. أي خطأ يعيد null فيجرّب المتصل
+  /// المسار التالي (الصفحة، ثم الكمبيوتر، ثم رسالة الخطأ).
+  /// ملاحظة: تيارات يوتيوب المدمجة لا تتجاوز 360p؛ الجودات الأعلى
+  /// تبقى عبر جسر الكمبيوتر (yt-dlp يدمج الصورة والصوت هناك).
+  Future<MediaAnalysis?> _tryYouTube(String url) async {
+    final videoId = UrlHelper.youtubeId(url);
+    if (videoId == null) return null;
+    final yt = _youtube ?? YoutubeExplode();
+    try {
+      final video = await yt.videos
+          .get(videoId)
+          .timeout(const Duration(seconds: 30));
+      final manifest = await yt.videos.streamsClient
+          .getManifest(videoId)
+          .timeout(const Duration(seconds: 30));
+
+      final options = <QualityOption>[];
+
+      final muxed = [...manifest.muxed]
+        ..sort((a, b) {
+          final byHeight = (HtmlMediaParser.parseHeight(b.qualityLabel) ?? 0)
+              .compareTo(HtmlMediaParser.parseHeight(a.qualityLabel) ?? 0);
+          if (byHeight != 0) return byHeight;
+          return b.size.totalBytes.compareTo(a.size.totalBytes);
+        });
+      final seenHeights = <int>{};
+      for (final stream in muxed) {
+        final height =
+            HtmlMediaParser.parseHeight(stream.qualityLabel) ?? 0;
+        // نفس الجودة قد تأتي بأكثر من تيار؛ نحتفظ بالأكبر حجماً فقط.
+        if (height > 0 && !seenHeights.add(height)) continue;
+        final extension = stream.container == StreamContainer.mp4
+            ? 'mp4'
+            : stream.container == StreamContainer.webM
+                ? 'webm'
+                : 'mp4';
+        options.add(QualityOption(
+          id: 'yt-muxed-$height',
+          label: height > 0 ? '${height}p' : 'فيديو',
+          kind: QualityKind.video,
+          height: height,
+          extension: extension,
+          url: stream.url.toString(),
+          sizeBytes:
+              stream.size.totalBytes > 0 ? stream.size.totalBytes : null,
+        ));
+      }
+
+      final audios = [...manifest.audioOnly]
+        ..sort((a, b) =>
+            b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond));
+      final seenAudio = <String>{};
+      for (final stream in audios) {
+        // يوتيوب لا يقدّم MP3 أصلاً؛ الصوت المتاح M4A (AAC) أو WebM (Opus).
+        final extension = stream.container == StreamContainer.mp4
+            ? 'm4a'
+            : stream.container == StreamContainer.webM
+                ? 'webm'
+                : 'm4a';
+        if (!seenAudio.add(extension)) continue;
+        final kbps = stream.bitrate.bitsPerSecond ~/ 1000;
+        options.add(QualityOption(
+          id: 'yt-audio-$extension',
+          label: kbps > 0
+              ? 'صوت · ${extension.toUpperCase()} · $kbps kbps'
+              : 'صوت · ${extension.toUpperCase()}',
+          kind: QualityKind.audio,
+          height: 0,
+          extension: extension,
+          url: stream.url.toString(),
+          sizeBytes:
+              stream.size.totalBytes > 0 ? stream.size.totalBytes : null,
+        ));
+      }
+
+      if (options.isEmpty) return null;
+
+      final thumbnails = video.thumbnails;
+      final thumbnail = thumbnails.maxResUrl.isNotEmpty
+          ? thumbnails.maxResUrl
+          : thumbnails.highResUrl;
+      return MediaAnalysis(
+        url: url,
+        title: video.title,
+        site: 'YouTube',
+        duration: Formatters.duration(video.duration),
+        qualities: options,
+        thumbnailUrl:
+            thumbnail.isNotEmpty ? thumbnail : UrlHelper.thumbnailFor(url),
+      );
+    } catch (_) {
+      return null;
+    } finally {
+      if (_youtube == null) yt.close();
+    }
   }
 
   String _friendlyPcError(Object error) {
@@ -244,97 +362,10 @@ class ExtractorService {
         if (bytes.length > 900000) break;
       }
       final html = utf8.decode(bytes, allowMalformed: true);
-      return _parseOpenGraph(url, html);
+      return HtmlMediaParser.parse(url, html);
     } catch (_) {
       return null;
     }
-  }
-
-  MediaAnalysis? _parseOpenGraph(String pageUrl, String html) {
-    final videos = <String>{};
-    final audios = <String>{};
-    final images = <String>{};
-
-    for (final key in const [
-      'og:video:secure_url',
-      'og:video:url',
-      'og:video',
-      'twitter:player:stream',
-    ]) {
-      final value = _metaContent(html, key);
-      if (value != null && value.startsWith('http') && !UrlHelper.isHls(value)) {
-        videos.add(value);
-      }
-    }
-    for (final key in const ['og:audio:secure_url', 'og:audio:url', 'og:audio']) {
-      final value = _metaContent(html, key);
-      if (value != null && value.startsWith('http') && !UrlHelper.isHls(value)) {
-        audios.add(value);
-      }
-    }
-    for (final key in const ['og:image:secure_url', 'og:image', 'twitter:image']) {
-      final value = _metaContent(html, key);
-      if (value != null && value.startsWith('http')) images.add(value);
-    }
-
-    final title = _metaContent(html, 'og:title') ??
-        _metaContent(html, 'twitter:title') ??
-        _titleTag(html) ??
-        UrlHelper.fileNameFromUrl(pageUrl);
-    final caption = _metaContent(html, 'og:description');
-    final thumbnail = images.isNotEmpty ? images.first : UrlHelper.thumbnailFor(pageUrl);
-
-    final options = <QualityOption>[];
-    for (final mediaUrl in videos) {
-      final fileName = UrlHelper.fileNameFromUrl(mediaUrl);
-      final height = _heightFromUrl(mediaUrl);
-      options.add(QualityOption(
-        id: 'og-video-${options.length}',
-        label: height > 0 ? '${height}p' : 'فيديو',
-        kind: QualityKind.video,
-        height: height,
-        extension: _extensionOf(fileName, '', QualityKind.video),
-        url: mediaUrl,
-        sizeBytes: null,
-        headers: _mediaHeaders(pageUrl),
-      ));
-    }
-    for (final mediaUrl in audios) {
-      final fileName = UrlHelper.fileNameFromUrl(mediaUrl);
-      options.add(QualityOption(
-        id: 'og-audio-${options.length}',
-        label: 'صوت',
-        kind: QualityKind.audio,
-        height: 0,
-        extension: _extensionOf(fileName, 'mp3', QualityKind.audio),
-        url: mediaUrl,
-        headers: _mediaHeaders(pageUrl),
-      ));
-    }
-    for (final imageUrl in images) {
-      final fileName = UrlHelper.fileNameFromUrl(imageUrl);
-      options.add(QualityOption(
-        id: 'og-image-${options.length}',
-        label: 'صورة',
-        kind: QualityKind.image,
-        height: 0,
-        extension: _extensionOf(fileName, 'jpg', QualityKind.image),
-        url: imageUrl,
-        headers: _mediaHeaders(pageUrl),
-      ));
-    }
-
-    if (options.isEmpty) return null;
-
-    return MediaAnalysis(
-      url: pageUrl,
-      title: title,
-      site: UrlHelper.platformName(pageUrl),
-      duration: '',
-      qualities: options,
-      thumbnailUrl: thumbnail,
-      caption: caption,
-    );
   }
 
   Map<String, String> get _requestHeaders => {
@@ -343,17 +374,8 @@ class ExtractorService {
         'Accept-Language': 'ar,en;q=0.8',
       };
 
-  Map<String, String> _mediaHeaders(String pageUrl) => {
-        'User-Agent': _userAgent,
-        'Referer': pageUrl,
-      };
-
   int _heightFromUrl(String url) {
-    final match = RegExp(r'(\d{3,4})p').firstMatch(url.toLowerCase());
-    if (match == null) return 0;
-    final value = int.tryParse(match.group(1) ?? '') ?? 0;
-    if (value < 144 || value > 4320) return 0;
-    return value;
+    return HtmlMediaParser.parseHeight(url) ?? 0;
   }
 
   int? _totalFromContentRange(String? header) {
@@ -380,45 +402,6 @@ class ExtractorService {
       QualityKind.image => 'jpg',
       QualityKind.file => 'bin',
     };
-  }
-
-  String? _metaContent(String html, String key) {
-    final escaped = RegExp.escape(key);
-    final patterns = [
-      RegExp(
-        '<meta[^>]+(?:property|name)\\s*=\\s*["\']$escaped["\'][^>]*content\\s*=\\s*["\']([^"\']*)["\']',
-        caseSensitive: false,
-      ),
-      RegExp(
-        '<meta[^>]+content\\s*=\\s*["\']([^"\']*)["\'][^>]*(?:property|name)\\s*=\\s*["\']$escaped["\']',
-        caseSensitive: false,
-      ),
-    ];
-    for (final pattern in patterns) {
-      final match = pattern.firstMatch(html);
-      if (match != null) return _unescape(match.group(1) ?? '');
-    }
-    return null;
-  }
-
-  String? _titleTag(String html) {
-    final match = RegExp(r'<title[^>]*>([^<]*)</title>', caseSensitive: false)
-        .firstMatch(html);
-    if (match == null) return null;
-    final value = _unescape(match.group(1) ?? '').trim();
-    return value.isEmpty ? null : value;
-  }
-
-  String _unescape(String value) {
-    return value
-        .replaceAll('&amp;', '&')
-        .replaceAll('&quot;', '"')
-        .replaceAll('&#39;', "'")
-        .replaceAll('&apos;', "'")
-        .replaceAll('&lt;', '<')
-        .replaceAll('&gt;', '>')
-        .replaceAll('\\u0026', '&')
-        .replaceAll('\\/', '/');
   }
 
   void close() {

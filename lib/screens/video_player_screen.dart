@@ -9,13 +9,16 @@ import '../theme/app_theme.dart';
 /// مشغّل الفيديو المحلي بنفس أسلوب Osaid File.
 class VideoPlayerScreen extends StatefulWidget {
   final String title;
-  final String localFilePath;
+  final String? localFilePath;
+  final String? networkUrl;
 
   const VideoPlayerScreen({
     super.key,
     required this.title,
-    required this.localFilePath,
-  });
+    this.localFilePath,
+    this.networkUrl,
+  }) : assert(localFilePath != null || networkUrl != null,
+            'يلزم مسار ملف محلي أو رابط شبكة للمعاينة');
 
   @override
   State<VideoPlayerScreen> createState() => _VideoPlayerScreenState();
@@ -34,12 +37,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
 
   Future<void> _initialize() async {
     try {
-      final file = File(widget.localFilePath);
-      if (!await file.exists()) {
-        setState(() => _error = 'الملف غير موجود.');
-        return;
+      final VideoPlayerController controller;
+      if (widget.networkUrl != null && widget.networkUrl!.isNotEmpty) {
+        controller =
+            VideoPlayerController.networkUrl(Uri.parse(widget.networkUrl!));
+      } else {
+        final file = File(widget.localFilePath!);
+        if (!await file.exists()) {
+          setState(() => _error = 'الملف غير موجود.');
+          return;
+        }
+        controller = VideoPlayerController.file(file);
       }
-      final controller = VideoPlayerController.file(file);
       await controller.initialize();
       final chewie = ChewieController(
         videoPlayerController: controller,

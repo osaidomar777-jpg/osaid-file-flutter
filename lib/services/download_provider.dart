@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:open_filex/open_filex.dart';
@@ -10,13 +11,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../core/formatters.dart';
+import '../core/search_text.dart';
 import '../core/url_helper.dart';
 import '../models/media_models.dart';
+import 'audio_tag_service.dart';
+import 'download_helpers.dart';
 import 'extractor_service.dart';
+import 'media_selection.dart';
 import 'pc_bridge_service.dart';
 import 'playlist_expander.dart';
 import 'settings_provider.dart';
 import 'storage_service.dart';
+import 'subtitles_service.dart';
 
 class _CancelledException implements Exception {}
 
@@ -48,6 +54,14 @@ class DownloadProvider extends ChangeNotifier {
   bool _processingQueue = false;
   int _analysisGeneration = 0;
   bool _loaded = false;
+
+  /// فلتر نوع التنزيلات الذي تطلبه الرئيسية (اختصارات الصور/الفيديوهات).
+  QualityKind? downloadsKindFilter;
+
+  void setDownloadsKindFilter(QualityKind? kind) {
+    downloadsKindFilter = kind;
+    notifyListeners();
+  }
 
   DownloadProvider({
     PcBridgeService? pcBridge,
@@ -316,37 +330,133 @@ class DownloadProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  // MARK: - منع التكرار وتحديث الروابط (NimbleClip)
+
+  /// صحيح إذا كان الخيار نفسه قيد التنزيل أو بالانتظار حالياً.
+  bool isOptionActive(QualityOption option) {
+    return _tasks.any((t) =>
+        t.downloadUrl == option.url &&
+        t.status != TaskStatus.completed &&
+        t.status != TaskStatus.failed &&
+        t.status != TaskStatus.cancelled);
+  }
+
+  /// المهمة المكتملة لنفس الخيار، إن وُجدت وملفها ما زال موجوداً.
+  DownloadTask? existingCompletedFor(QualityOption option) {
+    for (final t in _tasks) {
+      if (t.downloadUrl == option.url &&
+          t.status == TaskStatus.completed &&
+          (t.filePath ?? '').isNotEmpty) {
+        return t;
+      }
+    }
+    return null;
+  }
+
+  /// يعيد تحليل رابط المهمة لتحديث رابط تنزيل منتهي الصلاحية قبل
+  /// إعادة المحاولة (NimbleClip: refresh expired media URLs).
+  Future<bool> refreshDownloadUrl(
+      DownloadTask task, SettingsProvider settings) async {
+    try {
+      final analysis =
+          await _extractor.analyze(task.url, pcHost: settings.pcHost);
+      final match = analysis.qualities.firstWhere(
+        (o) => o.kind == task.kind && o.label == task.qualityLabel,
+        orElse: () => analysis.qualities.firstWhere(
+          (o) => o.kind == task.kind,
+          orElse: () => analysis.qualities.first,
+        ),
+      );
+      if (match.url.isEmpty || match.url == task.downloadUrl) return false;
+      task.downloadUrl = match.url;
+      task.headers = match.headers;
+      task.pcCode = match.pcCode;
+      task.totalBytes = match.sizeBytes ?? task.totalBytes;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// إعادة محاولة مع تحديث الرابط أولاً، ثم إعادة التنزيل.
+  Future<void> retryTaskWithRefresh(
+      DownloadTask task, SettingsProvider settings) async {
+    if (task.isActive) return;
+    await refreshDownloadUrl(task, settings);
+    retryTask(task, settings);
+  }
+
+  /// بحث يتجاهل حالة الأحرف والتشكيل (NimbleClip: foldForSearch).
+  static bool taskMatchesQuery(DownloadTask task, String query) {
+    if (query.trim().isEmpty) return true;
+    return matchesSearch('${task.title} ${task.site} ${task.url}', query);
+  }
+
   // MARK: - الطابور
 
-  bool download(AnalysisItem item, SettingsProvider settings) {
+  bool download(
+    AnalysisItem item,
+    SettingsProvider settings, {
+    QualityOption? quality,
+  }) {
     final analysis = item.analysis;
     if (analysis == null || item.queued) return false;
-    final quality = item.qualityFor(analysis, preferred: settings.preferredKind);
-    if (quality == null) return false;
+    final chosen =
+        quality ?? item.qualityFor(analysis, preferred: settings.preferredKind);
+    if (chosen == null) return false;
+    if (isOptionActive(chosen)) return false;
+    item.selectedQualityId = chosen.id;
 
-    final task = DownloadTask(
-      id: _taskId(),
-      url: analysis.url,
-      title: analysis.title,
-      site: analysis.site,
-      thumbnailUrl: analysis.thumbnailUrl,
-      kind: quality.kind,
-      qualityLabel: quality.label,
-      createdAt: DateTime.now(),
-      totalBytes: quality.sizeBytes,
-      status: TaskStatus.queued,
-      downloadUrl: quality.url,
-      extension: quality.extension,
-      headers: quality.headers,
-      pcCode: quality.pcCode,
-    );
-
+    final task = _taskFor(analysis, chosen);
     item.queued = true;
     _tasks.insert(0, task);
     _persistTasks();
     notifyListeners();
     _enqueue(settings);
     return true;
+  }
+
+  /// تنزيل عدة خيارات من منتقي الوسائط (فيديوهات/صور محددة).
+  int downloadMultiple(
+    AnalysisItem item,
+    SettingsProvider settings,
+    List<QualityOption> options,
+  ) {
+    final analysis = item.analysis;
+    if (analysis == null || options.isEmpty) return 0;
+    var added = 0;
+    for (final option in options) {
+      if (isOptionActive(option)) continue;
+      final task = _taskFor(analysis, option);
+      _tasks.insert(0, task);
+      added++;
+    }
+    if (added > 0) {
+      item.queued = true;
+      _persistTasks();
+      notifyListeners();
+      _enqueue(settings);
+    }
+    return added;
+  }
+
+  DownloadTask _taskFor(MediaAnalysis analysis, QualityOption chosen) {
+    return DownloadTask(
+      id: _taskId(),
+      url: analysis.url,
+      title: analysis.title,
+      site: analysis.site,
+      thumbnailUrl: analysis.thumbnailUrl,
+      kind: chosen.kind,
+      qualityLabel: chosen.label,
+      createdAt: DateTime.now(),
+      totalBytes: chosen.sizeBytes,
+      status: TaskStatus.queued,
+      downloadUrl: chosen.url,
+      extension: chosen.extension,
+      headers: chosen.headers,
+      pcCode: chosen.pcCode,
+    );
   }
 
   int downloadAllReady(SettingsProvider settings) {
@@ -364,9 +474,32 @@ class DownloadProvider extends ChangeNotifier {
     task.status = TaskStatus.queued;
     task.error = null;
     task.cancelled = false;
+    task.paused = false;
     task.receivedBytes = 0;
     task.remoteProgress = 0;
     task.speed = 0;
+    _persistTasks();
+    notifyListeners();
+    _enqueue(settings);
+  }
+
+  /// إيقاف مؤقت: المهمة الجارية تُلغى وتعود للطابور متوقفة (تُنزّل من
+  /// البداية عند الاستئناف — التنزيل المباشر لا يدعم الاستئناف من المنتصف).
+  void pauseTask(DownloadTask task) {
+    if (!task.isActive) return;
+    task.cancelled = true;
+    task.paused = true;
+    task.status = TaskStatus.queued;
+    task.speed = 0;
+    _persistTasks();
+    notifyListeners();
+  }
+
+  void resumeTask(DownloadTask task, SettingsProvider settings) {
+    if (!task.paused) return;
+    task.paused = false;
+    task.cancelled = false;
+    task.error = null;
     _persistTasks();
     notifyListeners();
     _enqueue(settings);
@@ -432,6 +565,9 @@ class DownloadProvider extends ChangeNotifier {
     unawaited(_runQueue(settings));
   }
 
+  /// طابور واحد مشترك بعدد متزامن قابل للضبط 1-5 (NimbleClip):
+  /// عدة عمّال يسحبون من الطابور نفسه، فيتوقفون عن العمل عند نفاد
+  /// المهام أو عند تفعيل Wi-Fi فقط دون اتصال Wi-Fi.
   Future<void> _runQueue(SettingsProvider settings) async {
     if (settings.keepScreenOn) {
       try {
@@ -439,23 +575,53 @@ class DownloadProvider extends ChangeNotifier {
       } catch (_) {}
     }
     try {
-      while (true) {
-        DownloadTask? next;
-        for (final task in _tasks) {
-          if (task.status == TaskStatus.queued && !task.cancelled) {
-            next = task;
-            break;
-          }
-        }
-        if (next == null) break;
-        await _processTask(next, settings);
-      }
+      final workers = settings.maxConcurrentDownloads.clamp(1, 5);
+      await Future.wait(
+        List.generate(workers, (_) => _worker(settings)),
+      );
     } finally {
       _processingQueue = false;
       try {
         await WakelockPlus.disable();
       } catch (_) {}
       notifyListeners();
+    }
+  }
+
+  Future<void> _worker(SettingsProvider settings) async {
+    while (true) {
+      if (settings.wifiOnlyDownloads && !await _wifiOk()) {
+        // ننتظر قليلاً ثم نعيد الفحص بدل فشل المهام على بيانات الجوال.
+        await Future.delayed(const Duration(seconds: 10));
+        // إن ما زالت هناك مهام ولم يتوفر Wi-Fi نخرج حتى تُستأنف يدوياً.
+        if (!await _wifiOk()) return;
+      }
+      DownloadTask? next;
+      for (final task in _tasks) {
+        if (task.status == TaskStatus.queued &&
+            !task.cancelled &&
+            !task.paused) {
+          next = task;
+          break;
+        }
+      }
+      if (next == null) return;
+      // حجز المهمة قبل معالجتها حتى لا يسحبها عامل آخر.
+      next.status = TaskStatus.downloading;
+      await _processTask(next, settings);
+    }
+  }
+
+  Future<bool> _wifiOk() async {
+    try {
+      final results = await Connectivity().checkConnectivity();
+      if (results.isEmpty) return true;
+      return results.any((r) =>
+          r == ConnectivityResult.wifi ||
+          r == ConnectivityResult.ethernet ||
+          r == ConnectivityResult.vpn);
+    } catch (_) {
+      return true; // عند تعذر الفحص لا نمنع التنزيل.
     }
   }
 
@@ -471,9 +637,18 @@ class DownloadProvider extends ChangeNotifier {
       if (task.pcCode != null) {
         await _downloadViaPc(task, settings);
       } else {
-        await _downloadDirect(task);
+        await _downloadDirect(task, settings);
       }
       if (task.cancelled) throw _CancelledException();
+
+      // التحقق من الملف من توقيعه الفعلي (NimbleClip): صفحة HTML
+      // لخطأ لا تُحسب تنزيلاً ناجحاً.
+      if (task.filePath != null) {
+        final file = File(task.filePath!);
+        final head = await file.openRead(0, 64).first;
+        final invalid = validateMediaBytes(head, task.extension);
+        if (invalid != null) throw Exception(invalid);
+      }
 
       task.status = TaskStatus.completed;
       task.remoteProgress = 1;
@@ -484,6 +659,31 @@ class DownloadProvider extends ChangeNotifier {
       if (settings.autoImportPhotos && isMedia && task.filePath != null) {
         task.importedToGallery =
             await storage.importToGallery(task.filePath!, task.kind);
+      }
+
+      // ترجمة يوتيوب .srt بجانب الفيديو، ووسم الصوت M4A — أفضل جهد،
+      // ولا يفشلان التنزيل المكتمل أبداً.
+      if (task.filePath != null) {
+        if (settings.saveSubtitles &&
+            task.kind == QualityKind.video &&
+            task.site.toLowerCase().contains('youtube')) {
+          try {
+            await SubtitlesService()
+                .saveSubtitlesBeside(task.filePath!, task.url);
+          } catch (_) {}
+        }
+        if (settings.tagAudioFiles &&
+            task.kind == QualityKind.audio &&
+            (task.extension.toLowerCase() == 'm4a' ||
+                task.extension.toLowerCase() == 'mp4')) {
+          try {
+            await AudioTagService().tagM4a(
+              path: task.filePath!,
+              title: task.title,
+              artist: task.site,
+            );
+          } catch (_) {}
+        }
       }
     } on _CancelledException {
       await _cleanupPartial(task);
@@ -501,7 +701,7 @@ class DownloadProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _downloadDirect(DownloadTask task) async {
+  Future<void> _downloadDirect(DownloadTask task, SettingsProvider settings) async {
     final raw = task.downloadUrl.isNotEmpty ? task.downloadUrl : task.url;
     final uri = Uri.tryParse(raw);
     if (uri == null) throw Exception('رابط التنزيل غير صالح.');
@@ -519,7 +719,13 @@ class DownloadProvider extends ChangeNotifier {
         response.headers['content-disposition'],
       ),
     );
-    final path = await storage.uniquePath(fileName, task.kind);
+    final path = await storage.uniquePath(
+      fileName,
+      task.kind,
+      saveFolder: settings.saveFolderName.isEmpty
+          ? null
+          : settings.saveFolderName,
+    );
     final file = File(path);
     final sink = file.openWrite();
 
@@ -602,7 +808,13 @@ class DownloadProvider extends ChangeNotifier {
     final fileNameToUse = (fileName != null && fileName!.isNotEmpty)
         ? fileName!
         : fallbackName;
-    final path = await storage.uniquePath(fileNameToUse, task.kind);
+    final path = await storage.uniquePath(
+      fileNameToUse,
+      task.kind,
+      saveFolder: settings.saveFolderName.isEmpty
+          ? null
+          : settings.saveFolderName,
+    );
     final file = File(path);
     final sink = file.openWrite();
 
@@ -642,6 +854,16 @@ class DownloadProvider extends ChangeNotifier {
       extension = StorageService.extensionForMime('');
     }
     if (extension.isEmpty) extension = 'mp4';
+    // العناوين العامة (مثل «فيديو يوتيوب») تُسمّى باسم المنصة + معرّف
+    // قصير (NimbleClip) بدل عنوان بلا معنى.
+    if (name.trim().isEmpty ||
+        name == 'فيديو يوتيوب' ||
+        name == 'ملف' ||
+        name == task.site) {
+      return StorageService.sanitizeFileName(
+        platformFileName(site: task.site, id: task.id, extension: extension),
+      );
+    }
     final lower = name.toLowerCase();
     if (!lower.endsWith('.$extension')) {
       final dot = name.lastIndexOf('.');

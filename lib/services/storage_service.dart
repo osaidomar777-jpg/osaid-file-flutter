@@ -18,8 +18,14 @@ class StorageService {
     return directory;
   }
 
-  Future<Directory> categoryDirectory(QualityKind kind) async {
-    final root = await documentsDirectory();
+  Future<Directory> categoryDirectory(QualityKind kind,
+      {String? saveFolder}) async {
+    var root = await documentsDirectory();
+    final folder = (saveFolder ?? '').trim();
+    if (folder.isNotEmpty) {
+      root = Directory('${root.path}/$folder');
+      if (!await root.exists()) await root.create(recursive: true);
+    }
     final name = switch (kind) {
       QualityKind.video => 'فيديوهات',
       QualityKind.audio => 'صوتيات',
@@ -33,8 +39,9 @@ class StorageService {
     return directory;
   }
 
-  Future<String> uniquePath(String fileName, QualityKind kind) async {
-    final directory = await categoryDirectory(kind);
+  Future<String> uniquePath(String fileName, QualityKind kind,
+      {String? saveFolder}) async {
+    final directory = await categoryDirectory(kind, saveFolder: saveFolder);
     final safe = sanitizeFileName(fileName);
     final dot = safe.lastIndexOf('.');
     final base = dot > 0 ? safe.substring(0, dot) : safe;

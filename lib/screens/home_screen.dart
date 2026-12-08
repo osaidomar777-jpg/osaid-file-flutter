@@ -8,19 +8,24 @@ import '../core/formatters.dart';
 import '../core/url_helper.dart';
 import '../models/media_models.dart';
 import '../services/download_provider.dart';
+import '../services/media_selection.dart';
 import '../services/settings_provider.dart';
 import '../theme/app_theme.dart';
+import 'download_choice_sheet.dart';
+import 'media_picker_screen.dart';
 
 /// الشاشة الرئيسية لمحمّل Osaid File: روابط متعددة، نتائج، جودة وحجم،
 /// وروابط حديثة وفاشلة — بنفس ترتيب واجهة المحمّل الأصلي.
 class HomeScreen extends StatefulWidget {
   final VoidCallback onOpenSettings;
   final VoidCallback onOpenDownloads;
+  final VoidCallback onOpenMyFiles;
 
   const HomeScreen({
     super.key,
     required this.onOpenSettings,
     required this.onOpenDownloads,
+    required this.onOpenMyFiles,
   });
 
   @override
@@ -121,6 +126,38 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           text,
           context.read<SettingsProvider>(),
         );
+    if (!mounted) return;
+    // رابط واحد جاهز: نعرض نافذة اختيار النوع والجودة مباشرة بعد التحليل.
+    // أما الدفعة فتبقى بطاقاتها، وزر «تحميل» في كل بطاقة يفتح النافذة نفسها.
+    final provider = context.read<DownloadProvider>();
+    if (provider.items.length == 1) {
+      final item = provider.items.first;
+      final analysis = item.analysis;
+      if (item.isReady && analysis != null && !item.queued) {
+        final chosen = await showDownloadChoiceSheet(
+          context: context,
+          analysis: analysis,
+        );
+        if (chosen == null || !mounted) return;
+        final settings = context.read<SettingsProvider>();
+        final added =
+            provider.download(item, settings, quality: chosen);
+        if (!mounted) return;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(added ? 'أُضيف إلى التنزيلات' : 'تعذر إضافة التنزيل.'),
+              action: added
+                  ? SnackBarAction(
+                      label: 'عرض',
+                      onPressed: widget.onOpenDownloads,
+                    )
+                  : null,
+            ),
+          );
+      }
+    }
   }
 
   void _onClear() {
@@ -156,7 +193,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _urlFocusNode.requestFocus();
       },
       color: AppTheme.accentCyan,
-      backgroundColor: AppTheme.bgNavy,
+      backgroundColor: AppTheme.cardOf(context),
       child: ListView(
         controller: _scrollController,
         physics: const AlwaysScrollableScrollPhysics(
@@ -167,6 +204,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           _header(settings),
           const SizedBox(height: 16),
           _platformPills(),
+          const SizedBox(height: 14),
+          _shortcuts(),
           const SizedBox(height: 16),
           _inputCard(provider, settings),
           const SizedBox(height: 14),
@@ -227,7 +266,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
+              Text(
                 'Osaid File',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -235,7 +274,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   fontSize: 22,
                   fontWeight: FontWeight.w800,
                   letterSpacing: -0.5,
-                  color: AppTheme.textPrimary,
+                  color: AppTheme.textPrimaryOf(context),
                 ),
               ),
               Text(
@@ -244,9 +283,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     : 'محمّل Osaid · نقل الملفات والروابط',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
-                  color: AppTheme.textSecondary,
+                  color: AppTheme.textSecondaryOf(context),
                 ),
               ),
             ],
@@ -257,6 +296,82 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           icon: const Icon(Icons.settings_rounded, size: 20),
           tooltip: 'الإعدادات',
         ),
+      ],
+    );
+  }
+
+  /// اختصارات لقطة المستخدم: ملفاتي والفيديوهات والصور والصوتيات.
+  Widget _shortcuts() {
+    final items = [
+      (
+        Icons.folder_rounded,
+        'ملفاتي',
+        AppTheme.primaryBlue,
+        () => widget.onOpenMyFiles(),
+      ),
+      (
+        Icons.movie_rounded,
+        'الفيديوهات',
+        AppTheme.accentIndigo,
+        () {
+          context
+              .read<DownloadProvider>()
+              .setDownloadsKindFilter(QualityKind.video);
+          widget.onOpenDownloads();
+        },
+      ),
+      (
+        Icons.image_rounded,
+        'الصور',
+        AppTheme.accentCyan,
+        () {
+          context
+              .read<DownloadProvider>()
+              .setDownloadsKindFilter(QualityKind.image);
+          widget.onOpenDownloads();
+        },
+      ),
+      (
+        Icons.music_note_rounded,
+        'الصوتيات',
+        AppTheme.accentAmber,
+        () {
+          context
+              .read<DownloadProvider>()
+              .setDownloadsKindFilter(QualityKind.audio);
+          widget.onOpenDownloads();
+        },
+      ),
+    ];
+    return Row(
+      children: [
+        for (final item in items)
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(left: 8),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(16),
+                onTap: item.$4,
+                child: GlassCard(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                  child: Column(
+                    children: [
+                      Icon(item.$1, color: item.$3, size: 24),
+                      const SizedBox(height: 6),
+                      Text(
+                        item.$2,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w700),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -328,9 +443,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final hasText = _urlController.text.trim().isNotEmpty;
     return Container(
       decoration: BoxDecoration(
-        color: AppTheme.cardSurface.withOpacity(0.72),
+        color: AppTheme.cardOf(context).withOpacity(0.72),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.white.withOpacity(0.08)),
+        border: Border.all(color: AppTheme.borderOf(context)),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.22),
@@ -384,7 +499,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             decoration: InputDecoration(
               hintText: 'https://... رابط واحد في كل سطر (حتى 20 رابطاً)',
               hintStyle: TextStyle(
-                color: AppTheme.textSecondary.withOpacity(0.55),
+                color: AppTheme.textSecondaryOf(context).withOpacity(0.55),
                 fontSize: 12.5,
               ),
               prefixIcon: const Icon(Icons.search_rounded, size: 20),
@@ -399,7 +514,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     )
                   : null,
               filled: true,
-              fillColor: Colors.black.withOpacity(0.22),
+              fillColor: AppTheme.fieldFillOf(context),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(14),
                 borderSide: BorderSide.none,
@@ -417,15 +532,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   color: UrlHelper.extractUrls(_urlController.text).length >
                           UrlHelper.maximumBatchUrls
                       ? AppTheme.accentRose
-                      : AppTheme.textSecondary,
+                      : AppTheme.textSecondaryOf(context),
                 ),
               ),
               const Spacer(),
               Text(
                 settings.preferredQualityLabel,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 11.5,
-                  color: AppTheme.textSecondary,
+                  color: AppTheme.textSecondaryOf(context),
                 ),
               ),
             ],
@@ -506,7 +621,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   : 'جسر الكمبيوتر غير متصل — يتيح يوتيوب وبقية المنصات بالجودة والحجم.',
               style: TextStyle(
                 fontSize: 12,
-                color: connected ? AppTheme.textPrimary : AppTheme.textSecondary,
+                color: connected ? AppTheme.textPrimaryOf(context) : AppTheme.textSecondaryOf(context),
               ),
             ),
           ),
@@ -574,8 +689,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           Expanded(
             child: Text(
               provider.notice!,
-              style: const TextStyle(
-                  fontSize: 12.5, color: AppTheme.textSecondary),
+              style: TextStyle(
+                  fontSize: 12.5, color: AppTheme.textSecondaryOf(context)),
             ),
           ),
           IconButton(
@@ -716,7 +831,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
           ),
           iconColor: AppTheme.accentCyan,
-          collapsedIconColor: AppTheme.textSecondary,
+          collapsedIconColor: AppTheme.textSecondaryOf(context),
           childrenPadding: const EdgeInsets.only(bottom: 6),
           children: [
             for (final url in visible)
@@ -744,8 +859,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         );
                       },
                     ),
-                    const Icon(Icons.replay_rounded,
-                        size: 18, color: AppTheme.textSecondary),
+                    Icon(Icons.replay_rounded,
+                        size: 18, color: AppTheme.textSecondaryOf(context)),
                   ],
                 ),
                 onTap: () => _replay(url),
@@ -774,9 +889,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           const SizedBox(height: 12),
           _guideStep('1', 'الصق حتى 20 رابطاً في وقت واحد — رابط واحد في كل سطر.'),
           _guideStep('2', 'اضغط «تحليل وتنزيل» وانتظر ظهور الجودة والحجم لكل رابط.'),
-          _guideStep('3', 'اختر الجودة ثم «تحميل»، أو «تنزيل الكل» بأفضل جودة.'),
+          _guideStep('3', 'اختر النوع والجودة من نافذة التنزيل ثم اضغط «تحميل الآن»، أو «تنزيل الكل» بالجودة المفضلة.'),
           _guideStep('4',
-              'للمنصات مثل يوتيوب: شغّل برنامج Osaid File على الكمبيوتر على نفس الشبكة من الإعدادات.'),
+              'يوتيوب يعمل الآن على الجهاز مباشرة بدون كمبيوتر، وللمنصات الأخرى المحمية شغّل برنامج Osaid File على الكمبيوتر على نفس الشبكة من الإعدادات.'),
         ],
       ),
     );
@@ -809,8 +924,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           Expanded(
             child: Text(
               text,
-              style: const TextStyle(
-                  fontSize: 12.5, color: AppTheme.textSecondary, height: 1.45),
+              style: TextStyle(
+                  fontSize: 12.5, color: AppTheme.textSecondaryOf(context), height: 1.45),
             ),
           ),
         ],
@@ -924,8 +1039,8 @@ class _ResultCardState extends State<_ResultCard> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       textDirection: TextDirection.ltr,
-                      style: const TextStyle(
-                          fontSize: 11, color: AppTheme.textSecondary),
+                      style: TextStyle(
+                          fontSize: 11, color: AppTheme.textSecondaryOf(context)),
                     ),
                     if (analysis != null) ...[
                       const SizedBox(height: 4),
@@ -972,7 +1087,7 @@ class _ResultCardState extends State<_ResultCard> {
           const SizedBox(height: 10),
           if (widget.item.state == AnalysisState.waiting ||
               widget.item.state == AnalysisState.analyzing)
-            const Row(
+            Row(
               children: [
                 SizedBox(
                   width: 16,
@@ -982,7 +1097,7 @@ class _ResultCardState extends State<_ResultCard> {
                 SizedBox(width: 8),
                 Text('جارٍ التحليل…',
                     style: TextStyle(
-                        fontSize: 12.5, color: AppTheme.textSecondary)),
+                        fontSize: 12.5, color: AppTheme.textSecondaryOf(context))),
               ],
             )
           else if (widget.item.state == AnalysisState.failed)
@@ -1069,7 +1184,7 @@ class _ResultCardState extends State<_ResultCard> {
                     selected: _tab == kind,
                     onSelected: (_) => _selectTab(analysis, kind),
                     selectedColor: AppTheme.accentCyan.withOpacity(0.22),
-                    backgroundColor: Colors.black.withOpacity(0.18),
+                    backgroundColor: AppTheme.chipFillOf(context),
                     side: BorderSide(
                       color: _tab == kind
                           ? AppTheme.accentCyan
@@ -1085,9 +1200,9 @@ class _ResultCardState extends State<_ResultCard> {
         ),
         const SizedBox(height: 8),
         if (options.isEmpty)
-          const Text(
+          Text(
             'لا توجد خيارات في هذا النوع.',
-            style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+            style: TextStyle(fontSize: 12, color: AppTheme.textSecondaryOf(context)),
           )
         else
           for (final option in options)
@@ -1120,7 +1235,7 @@ class _ResultCardState extends State<_ResultCard> {
                         size: 18,
                         color: selected?.id == option.id
                             ? AppTheme.accentCyan
-                            : AppTheme.textSecondary,
+                            : AppTheme.textSecondaryOf(context),
                       ),
                       const SizedBox(width: 9),
                       Expanded(
@@ -1144,10 +1259,10 @@ class _ResultCardState extends State<_ResultCard> {
                           ),
                           child: Text(
                             option.sizeText,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
-                              color: AppTheme.textSecondary,
+                              color: AppTheme.textSecondaryOf(context),
                             ),
                           ),
                         ),
@@ -1157,17 +1272,103 @@ class _ResultCardState extends State<_ResultCard> {
               ),
             ),
         const SizedBox(height: 4),
+        // منشور بعدة وسائط (كاروسيل/عدة فيديوهات): منتقي مصغرات كامل.
+        if (buildPickerEntries(analysis).length > 1) ...[
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () async {
+                final keys = await Navigator.of(context).push<Set<String>>(
+                  MaterialPageRoute(
+                    builder: (_) => MediaPickerScreen(analysis: analysis),
+                  ),
+                );
+                if (keys == null || keys.isEmpty || !context.mounted) return;
+                final options = pickDownloads(
+                  analysis: analysis,
+                  selectedKeys: keys,
+                  selectedQuality: selected,
+                );
+                final added = provider.downloadMultiple(
+                  widget.item,
+                  widget.settings,
+                  options,
+                );
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    SnackBar(
+                      content: Text(added > 0
+                          ? 'أُضيف $added إلى التنزيلات'
+                          : 'هذه الوسائط قيد التنزيل أو منزّلة بالفعل.'),
+                      action: added > 0
+                          ? SnackBarAction(
+                              label: 'عرض',
+                              onPressed: widget.onOpenDownloads,
+                            )
+                          : null,
+                    ),
+                  );
+              },
+              icon: const Icon(Icons.collections_rounded, size: 18),
+              label: Text(
+                'اختيار الوسائط (${buildPickerEntries(analysis).length})',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
         Row(
           children: [
             Expanded(
               child: FilledButton.icon(
                 onPressed: widget.item.queued
                     ? null
-                    : () {
+                    : () async {
+                        // نافذة اختيار النوع والجودة أولاً، ثم التنزيل
+                        // بالخيار المحدد فيها صراحةً.
+                        final chosen = await showDownloadChoiceSheet(
+                          context: context,
+                          analysis: analysis,
+                          initialSelection: selected,
+                        );
+                        if (chosen == null || !context.mounted) return;
+                        // تأكيد قبل إعادة تنزيل ملف مكتمل (NimbleClip).
+                        final existing =
+                            provider.existingCompletedFor(chosen);
+                        if (existing != null && context.mounted) {
+                          final again = await showDialog<bool>(
+                            context: context,
+                            builder: (context) => AlertDialog(
+                              title: const Text('منزّل بالفعل'),
+                              content: const Text(
+                                'هذا الملف منزّل ومكتمل. هل تريد تنزيله مجدداً؟',
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () =>
+                                      Navigator.pop(context, false),
+                                  child: const Text('إلغاء'),
+                                ),
+                                FilledButton(
+                                  onPressed: () =>
+                                      Navigator.pop(context, true),
+                                  child: const Text('تنزيل مجدداً'),
+                                ),
+                              ],
+                            ),
+                          );
+                          if (again != true || !context.mounted) return;
+                          await provider.deleteTask(existing);
+                        }
                         final added = provider.download(
                           widget.item,
                           widget.settings,
+                          quality: chosen,
                         );
+                        if (!context.mounted) return;
                         ScaffoldMessenger.of(context)
                           ..hideCurrentSnackBar()
                           ..showSnackBar(
@@ -1246,7 +1447,7 @@ class _ResultCardState extends State<_ResultCard> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
-        color: (color ?? AppTheme.textSecondary).withOpacity(0.12),
+        color: (color ?? AppTheme.textSecondaryOf(context)).withOpacity(0.12),
         borderRadius: BorderRadius.circular(6),
       ),
       child: Text(
@@ -1254,7 +1455,7 @@ class _ResultCardState extends State<_ResultCard> {
         style: TextStyle(
           fontSize: 10.5,
           fontWeight: FontWeight.w600,
-          color: color ?? AppTheme.textSecondary,
+          color: color ?? AppTheme.textSecondaryOf(context),
         ),
       ),
     );

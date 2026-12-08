@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../services/download_provider.dart';
 import '../services/settings_provider.dart';
 import '../theme/app_theme.dart';
+import 'about_screen.dart';
 
 /// إعدادات Osaid File: جسر الكمبيوتر، الجودة المفضلة، وخيارات التنزيل.
 class SettingsScreen extends StatefulWidget {
@@ -15,6 +16,7 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _hostController;
+  late final TextEditingController _folderController;
 
   @override
   void initState() {
@@ -22,11 +24,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _hostController = TextEditingController(
       text: context.read<SettingsProvider>().pcHost,
     );
+    _folderController = TextEditingController(
+      text: context.read<SettingsProvider>().saveFolderName,
+    );
   }
 
   @override
   void dispose() {
     _hostController.dispose();
+    _folderController.dispose();
     super.dispose();
   }
 
@@ -76,18 +82,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return ListView(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       children: [
-        const Text(
+        Text(
           'الإعدادات',
           style: TextStyle(
             fontSize: 21,
             fontWeight: FontWeight.w800,
-            color: AppTheme.textPrimary,
+            color: AppTheme.textPrimaryOf(context),
           ),
         ),
         const SizedBox(height: 4),
-        const Text(
+        Text(
           'كل ما يخص محمّل Osaid File ونقل الملفات',
-          style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+          style: TextStyle(fontSize: 12, color: AppTheme.textSecondaryOf(context)),
         ),
         const SizedBox(height: 16),
 
@@ -130,12 +136,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ],
               ),
               const SizedBox(height: 10),
-              const Text(
+              Text(
                 'شغّل برنامج Osaid File على الكمبيوتر، ثم اربط الجهاز تلقائياً أو أدخل عنوانه. '
                 'يتيح هذا الجسر تحليل وتنزيل يوتيوب وبقية المنصات بالجودة والحجم عبر yt-dlp على الكمبيوتر.',
                 style: TextStyle(
                   fontSize: 12,
-                  color: AppTheme.textSecondary,
+                  color: AppTheme.textSecondaryOf(context),
                   height: 1.5,
                 ),
               ),
@@ -148,12 +154,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 decoration: InputDecoration(
                   hintText: '192.168.1.5 أو 192.168.1.5:8765',
                   hintStyle: TextStyle(
-                    color: AppTheme.textSecondary.withOpacity(0.55),
+                    color: AppTheme.textSecondaryOf(context).withOpacity(0.55),
                     fontSize: 12.5,
                   ),
                   prefixIcon: const Icon(Icons.lan_rounded, size: 20),
                   filled: true,
-                  fillColor: Colors.black.withOpacity(0.22),
+                  fillColor: AppTheme.fieldFillOf(context),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
                     borderSide: BorderSide.none,
@@ -261,9 +267,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ],
               ),
               const SizedBox(height: 4),
-              const Text(
+              Text(
                 'تُحدَّد تلقائياً عند تحليل الروابط، ويمكنك تغييرها لكل رابط قبل التنزيل.',
-                style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
+                style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondaryOf(context)),
               ),
               const SizedBox(height: 10),
               Wrap(
@@ -279,7 +285,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       selected: settings.preferredQuality == value,
                       onSelected: (_) => settings.setPreferredQuality(value),
                       selectedColor: AppTheme.accentCyan.withOpacity(0.22),
-                      backgroundColor: Colors.black.withOpacity(0.18),
+                      backgroundColor: AppTheme.chipFillOf(context),
                       side: BorderSide(
                         color: settings.preferredQuality == value
                             ? AppTheme.accentCyan
@@ -287,6 +293,196 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ),
                 ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // المظهر
+        GlassCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Row(
+                children: [
+                  Icon(Icons.palette_rounded,
+                      color: AppTheme.primaryBlue, size: 20),
+                  SizedBox(width: 8),
+                  Text(
+                    'المظهر',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'الفاتح هو الافتراضي — خلفية بيضاء/زرقاء باهتة وبطاقات بيضاء مثل واجهات Osaid File.',
+                style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondaryOf(context)),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final mode in SettingsProvider.themeModes)
+                    ChoiceChip(
+                      label: Text(
+                        mode == 'light' ? 'فاتح' : 'داكن',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      selected: settings.themeModeValue == mode,
+                      onSelected: (_) => settings.setThemeMode(mode),
+                      selectedColor: AppTheme.primaryBlue.withOpacity(0.16),
+                      backgroundColor: AppTheme.chipFillOf(context),
+                      side: BorderSide(
+                        color: settings.themeModeValue == mode
+                            ? AppTheme.primaryBlue
+                            : Colors.white.withOpacity(0.08),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // خيارات التنزيل (NimbleClip)
+        GlassCard(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Column(
+            children: [
+              SwitchListTile(
+                value: settings.wifiOnlyDownloads,
+                onChanged: settings.setWifiOnlyDownloads,
+                activeTrackColor: AppTheme.accentCyan,
+                secondary: const Icon(Icons.wifi_rounded,
+                    color: AppTheme.accentCyan, size: 21),
+                title: const Text(
+                  'التنزيل عبر Wi-Fi فقط',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                ),
+                subtitle: const Text(
+                  'تنتظر المهام حتى يتوفر Wi-Fi ثم تستأنف وحدها',
+                  style: TextStyle(fontSize: 11.5),
+                ),
+              ),
+              const Divider(height: 1, indent: 16, endIndent: 16),
+              SwitchListTile(
+                value: settings.saveSubtitles,
+                onChanged: settings.setSaveSubtitles,
+                activeTrackColor: AppTheme.accentCyan,
+                secondary: const Icon(Icons.subtitles_rounded,
+                    color: AppTheme.accentIndigo, size: 21),
+                title: const Text(
+                  'حفظ ترجمة الفيديو .srt',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                ),
+                subtitle: const Text(
+                  'ترجمة يوتيوب بجانب الفيديو (العربية أولاً)',
+                  style: TextStyle(fontSize: 11.5),
+                ),
+              ),
+              const Divider(height: 1, indent: 16, endIndent: 16),
+              SwitchListTile(
+                value: settings.tagAudioFiles,
+                onChanged: settings.setTagAudioFiles,
+                activeTrackColor: AppTheme.accentCyan,
+                secondary: const Icon(Icons.label_rounded,
+                    color: AppTheme.accentAmber, size: 21),
+                title: const Text(
+                  'إضافة العنوان والفنان للصوت',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                ),
+                subtitle: const Text(
+                  'يُكتب العنوان والفنان داخل ملفات M4A',
+                  style: TextStyle(fontSize: 11.5),
+                ),
+              ),
+              const Divider(height: 1, indent: 16, endIndent: 16),
+              Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.download_rounded,
+                            color: AppTheme.accentCyan, size: 20),
+                        const SizedBox(width: 8),
+                        const Text(
+                          'تنزيلات متزامنة',
+                          style: TextStyle(
+                              fontSize: 14, fontWeight: FontWeight.w600),
+                        ),
+                        const Spacer(),
+                        Text(
+                          '${settings.maxConcurrentDownloads}',
+                          style: const TextStyle(
+                              fontSize: 13, fontWeight: FontWeight.w700),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (var n = 1; n <= 5; n++)
+                          ChoiceChip(
+                            label: Text('$n',
+                                style: const TextStyle(fontSize: 12)),
+                            selected:
+                                settings.maxConcurrentDownloads == n,
+                            onSelected: (_) =>
+                                settings.setMaxConcurrentDownloads(n),
+                            selectedColor:
+                                AppTheme.accentCyan.withOpacity(0.22),
+                            backgroundColor: AppTheme.chipFillOf(context),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'مجلد الحفظ الفرعي',
+                      style:
+                          TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: _folderController,
+                      style: const TextStyle(fontSize: 13),
+                      decoration: InputDecoration(
+                        hintText: 'مثال: رحلات (فارغ = الافتراضي)',
+                        hintStyle: TextStyle(
+                          color:
+                              AppTheme.textSecondaryOf(context).withOpacity(0.55),
+                          fontSize: 12.5,
+                        ),
+                        filled: true,
+                        fillColor: AppTheme.fieldFillOf(context),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide.none,
+                        ),
+                        suffixIcon: IconButton(
+                          icon: const Icon(Icons.check_rounded, size: 18),
+                          tooltip: 'حفظ',
+                          onPressed: () async {
+                            await settings.setSaveFolderName(
+                                _folderController.text);
+                            _snack('تم حفظ مجلد التنزيلات.');
+                          },
+                        ),
+                      ),
+                      onSubmitted: (v) async {
+                        await settings.setSaveFolderName(v);
+                        _snack('تم حفظ مجلد التنزيلات.');
+                      },
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
@@ -376,16 +572,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const SizedBox(height: 4),
               Text(
                 'عدد التنزيلات في السجل: ${provider.tasks.length}',
-                style: const TextStyle(
-                    fontSize: 11.5, color: AppTheme.textSecondary),
+                style: TextStyle(
+                    fontSize: 11.5, color: AppTheme.textSecondaryOf(context)),
               ),
             ],
           ),
         ),
         const SizedBox(height: 14),
 
-        // حول
-        GlassCard(
+        // حول — افتح شاشة «عن التطبيق»
+        InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const AboutScreen()),
+          ),
+          child: GlassCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -401,7 +602,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         color: Colors.white, size: 22),
                   ),
                   const SizedBox(width: 10),
-                  const Expanded(
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -413,7 +614,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         Text(
                           'الإصدار 1.0.0',
                           style: TextStyle(
-                              fontSize: 11.5, color: AppTheme.textSecondary),
+                              fontSize: 11.5, color: AppTheme.textSecondaryOf(context)),
                         ),
                       ],
                     ),
@@ -421,13 +622,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ],
               ),
               const SizedBox(height: 12),
-              const Text(
+              Text(
                 'محمّل روابط ونقل ملفات من الكمبيوتر إلى الآيفون. '
                 'يدعم الروابط المباشرة على الجهاز، ويستخدم برنامج Osaid File على الكمبيوتر '
                 'لتشغيل yt-dlp على أكثر من 1800 منصة، مع عرض الجودة والحجم قبل وأثناء التنزيل.',
                 style: TextStyle(
                   fontSize: 12,
-                  color: AppTheme.textSecondary,
+                  color: AppTheme.textSecondaryOf(context),
                   height: 1.55,
                 ),
               ),
@@ -441,7 +642,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     color: AppTheme.accentAmber.withOpacity(0.25),
                   ),
                 ),
-                child: const Row(
+                child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Icon(Icons.info_outline_rounded,
@@ -454,7 +655,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         'ولا يتجاوز أي قيود حقوق نشر. نزّل فقط ما تملك حق تنزيله.',
                         style: TextStyle(
                           fontSize: 11,
-                          color: AppTheme.textSecondary,
+                          color: AppTheme.textSecondaryOf(context),
                           height: 1.5,
                         ),
                       ),
@@ -463,6 +664,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
             ],
+          ),
           ),
         ),
         const SizedBox(height: 20),
@@ -496,8 +698,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.subdirectory_arrow_right_rounded,
-              size: 16, color: AppTheme.textSecondary),
+          Icon(Icons.subdirectory_arrow_right_rounded,
+              size: 16, color: AppTheme.textSecondaryOf(context)),
           const SizedBox(width: 6),
           Expanded(
             child: Column(
@@ -510,8 +712,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 Text(
                   subtitle,
-                  style: const TextStyle(
-                      fontSize: 11, color: AppTheme.textSecondary),
+                  style: TextStyle(
+                      fontSize: 11, color: AppTheme.textSecondaryOf(context)),
                 ),
               ],
             ),

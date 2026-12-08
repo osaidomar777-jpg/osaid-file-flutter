@@ -72,10 +72,57 @@ class MediaAnalysis {
 
   String get sizeText {
     final preferredBytes = bestVideo?.sizeBytes ??
-        image?.sizeBytes ??
         bestAudio?.sizeBytes ??
+        image?.sizeBytes ??
         totalBytes;
     return Formatters.bytes(preferredBytes);
+  }
+
+  /// الأنواع الموجودة فعلاً في التحليل، بالترتيب فيديو ثم صوت ثم صورة ثم ملف.
+  /// تُستخدم لنافذة اختيار التنزيل فلا تعرض تبويباً فارغاً أبداً.
+  List<QualityKind> get availableKinds => [
+        if (videoOptions.isNotEmpty) QualityKind.video,
+        if (audioOptions.isNotEmpty) QualityKind.audio,
+        if (imageOptions.isNotEmpty) QualityKind.image,
+        if (qualities.any((q) => q.kind == QualityKind.file))
+          QualityKind.file,
+      ];
+
+  /// صحيح عندما يكون الرابط صورة فقط (لا فيديو ولا صوت).
+  bool get isImageOnly =>
+      availableKinds.length == 1 &&
+      availableKinds.first == QualityKind.image;
+
+  /// خيارات نوع واحد مرتبة: الفيديو بالأعلى جودة أولاً، والصوت بالأكبر
+  /// حجماً أولاً، والصور بترتيب الصفحة.
+  List<QualityOption> sortedOptionsFor(QualityKind kind) {
+    final options = switch (kind) {
+      QualityKind.video => videoOptions,
+      QualityKind.audio => audioOptions,
+      QualityKind.image => imageOptions,
+      QualityKind.file =>
+        qualities.where((q) => q.kind == QualityKind.file).toList(),
+    };
+    final sorted = [...options];
+    switch (kind) {
+      case QualityKind.video:
+        sorted.sort((a, b) {
+          final byHeight = b.height.compareTo(a.height);
+          if (byHeight != 0) return byHeight;
+          return (b.sizeBytes ?? 0).compareTo(a.sizeBytes ?? 0);
+        });
+      case QualityKind.audio:
+      case QualityKind.file:
+        sorted.sort((a, b) => (b.sizeBytes ?? 0).compareTo(a.sizeBytes ?? 0));
+      case QualityKind.image:
+        break;
+    }
+    return sorted;
+  }
+
+  QualityOption? bestFor(QualityKind kind) {
+    final options = sortedOptionsFor(kind);
+    return options.isEmpty ? null : options.first;
   }
 
   List<QualityOption> get videoOptions =>
@@ -143,7 +190,9 @@ class AnalysisItem {
       case QualityKind.video:
       case QualityKind.file:
       case null:
-        return result.bestVideo ?? result.image ?? result.bestAudio;
+        // الفيديو أولاً، ثم الصوت، ثم الصورة: لا يفوز ملصق صورة على
+        // فيديو أو صوت موجودين فعلاً في التحليل.
+        return result.bestVideo ?? result.bestAudio ?? result.image;
     }
   }
 }
@@ -190,6 +239,7 @@ class DownloadTask {
 
   // حقول مؤقتة أثناء التشغيل فقط.
   bool cancelled;
+  bool paused;
   double speed;
   double remoteProgress;
   String? pcId;
@@ -214,6 +264,7 @@ class DownloadTask {
     this.extension = '',
     this.headers = const {},
     this.cancelled = false,
+    this.paused = false,
     this.speed = 0,
     this.remoteProgress = 0,
     this.pcId,
@@ -228,7 +279,8 @@ class DownloadTask {
   }
 
   bool get isActive =>
-      status == TaskStatus.queued || status == TaskStatus.downloading;
+      (status == TaskStatus.queued || status == TaskStatus.downloading) &&
+      !paused;
 
   String get sizeText {
     if (totalBytes != null && totalBytes! > 0) {
@@ -257,6 +309,7 @@ class DownloadTask {
         'extension': extension,
         'headers': headers,
         'pcCode': pcCode,
+        'paused': paused,
       };
 
   factory DownloadTask.fromJson(Map<String, dynamic> json) {
@@ -295,6 +348,7 @@ class DownloadTask {
           ) ??
           const {},
       pcCode: (json['pcCode'] as num?)?.toInt(),
+      paused: json['paused'] as bool? ?? false,
     );
   }
 }

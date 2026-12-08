@@ -24,6 +24,11 @@ dependencies:
   chewie: ^1.8.5
   wakelock_plus: ^1.2.8
   provider: ^6.1.2
+  connectivity_plus: ^6.1.4
+  # تحليل يوتيوب على الجهاز بدون كمبيوتر (عنوان، جودات muxed، صوت فقط).
+  # ‏2.5.3: آخر إصدار 2.x المستقر، يتطلب Dart ‏>=3.0 فيتوافق مع
+  # ‏Flutter 3.24.5 في CI ومع sdk ‏>=3.4.0 في هذا المشروع.
+  youtube_explode_dart: ^2.5.3
 
 dev_dependencies:
   flutter_test:
