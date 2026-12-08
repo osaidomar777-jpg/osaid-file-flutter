@@ -1027,7 +1027,18 @@ class _ResultCardState extends State<_ResultCard> {
       if (analysis.imageOptions.isNotEmpty) QualityKind.image,
     ];
     if (kinds.isEmpty) return const SizedBox.shrink();
-    if (!kinds.contains(_tab)) {
+
+    // نعرض تبويب الجودة المختارة فعلاً حتى لا يختلف المعروض عن الذي سيُنزّل.
+    QualityOption? chosen;
+    for (final option in analysis.qualities) {
+      if (option.id == widget.item.selectedQualityId) {
+        chosen = option;
+        break;
+      }
+    }
+    if (chosen != null && kinds.contains(chosen.kind)) {
+      _tab = chosen.kind;
+    } else if (!kinds.contains(_tab)) {
       _tab = kinds.first;
     }
     final options = _options(analysis);
