@@ -40,6 +40,8 @@ jobs:
         run: |
           cp ios_bridge/Info.plist ios/Runner/Info.plist
           cp ios_bridge/Podfile ios/Podfile
+          mkdir -p ios/Runner/Base.lproj
+          cp ios_bridge/Main.storyboard ios/Runner/Base.lproj/Main.storyboard
           rm -rf ios/Runner/Assets.xcassets/AppIcon.appiconset
           cp -R ios_bridge/AppIcon.appiconset ios/Runner/Assets.xcassets/
           python3 - <<'PY'
