@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../services/download_provider.dart';
+import '../services/settings_provider.dart';
 import '../services/usb_bridge_service.dart';
 import '../theme/app_theme.dart';
 import 'downloads_screen.dart';
