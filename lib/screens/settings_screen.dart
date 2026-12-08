@@ -1,0 +1,536 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../services/download_provider.dart';
+import '../services/settings_provider.dart';
+import '../theme/app_theme.dart';
+
+/// إعدادات Osaid File: جسر الكمبيوتر، الجودة المفضلة، وخيارات التنزيل.
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  late final TextEditingController _hostController;
+
+  @override
+  void initState() {
+    super.initState();
+    _hostController = TextEditingController(
+      text: context.read<SettingsProvider>().pcHost,
+    );
+  }
+
+  @override
+  void dispose() {
+    _hostController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _saveAndCheck() async {
+    final settings = context.read<SettingsProvider>();
+    final value = _hostController.text.trim();
+    if (value.isEmpty) {
+      await settings.setPcHost('');
+      _snack('تم فصل جسر الكمبيوتر.');
+      return;
+    }
+    await settings.setPcHost(value);
+    final name = await settings.verifyPc();
+    if (!mounted) return;
+    _snack(
+      name != null
+          ? 'تم الاتصال بـ $name'
+          : 'لم يرد برنامج Osaid File على هذا العنوان. تأكد أن الكمبيوتر يعمل على نفس شبكة Wi-Fi.',
+    );
+  }
+
+  Future<void> _discover() async {
+    final settings = context.read<SettingsProvider>();
+    final name = await settings.discoverPc();
+    if (!mounted) return;
+    if (name != null) {
+      _hostController.text = settings.pcHost;
+      _snack('تم العثور على $name');
+    } else {
+      _snack(
+        'لم يُعثر على برنامج Osaid File تلقائياً. أدخل عنوان الكمبيوتر يدوياً أو تأكد من الشبكة.',
+      );
+    }
+  }
+
+  void _snack(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = context.watch<SettingsProvider>();
+    final provider = context.watch<DownloadProvider>();
+
+    return ListView(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      children: [
+        const Text(
+          'الإعدادات',
+          style: TextStyle(
+            fontSize: 21,
+            fontWeight: FontWeight.w800,
+            color: AppTheme.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'كل ما يخص محمّل Osaid File ونقل الملفات',
+          style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+        ),
+        const SizedBox(height: 16),
+
+        // جسر الكمبيوتر
+        GlassCard(
+          borderColor: settings.hasPcHost
+              ? AppTheme.accentEmerald.withOpacity(0.3)
+              : AppTheme.accentAmber.withOpacity(0.25),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(9),
+                    decoration: BoxDecoration(
+                      color: (settings.hasPcHost
+                              ? AppTheme.accentEmerald
+                              : AppTheme.accentAmber)
+                          .withOpacity(0.14),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(
+                      Icons.computer_rounded,
+                      color: settings.hasPcHost
+                          ? AppTheme.accentEmerald
+                          : AppTheme.accentAmber,
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text(
+                      'جسر الكمبيوتر',
+                      style: TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  _statusPill(settings),
+                ],
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                'شغّل برنامج Osaid File على الكمبيوتر، ثم اربط الجهاز تلقائياً أو أدخل عنوانه. '
+                'يتيح هذا الجسر تحليل وتنزيل يوتيوب وبقية المنصات بالجودة والحجم عبر yt-dlp على الكمبيوتر.',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppTheme.textSecondary,
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _hostController,
+                keyboardType: TextInputType.url,
+                style: const TextStyle(fontSize: 13),
+                textDirection: TextDirection.ltr,
+                decoration: InputDecoration(
+                  hintText: '192.168.1.5 أو 192.168.1.5:8765',
+                  hintStyle: TextStyle(
+                    color: AppTheme.textSecondary.withOpacity(0.55),
+                    fontSize: 12.5,
+                  ),
+                  prefixIcon: const Icon(Icons.lan_rounded, size: 20),
+                  filled: true,
+                  fillColor: Colors.black.withOpacity(0.22),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+                onSubmitted: (_) => _saveAndCheck(),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: settings.isCheckingPc ? null : _saveAndCheck,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppTheme.accentCyan,
+                        foregroundColor: Colors.black,
+                        padding: const EdgeInsets.symmetric(vertical: 11),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      icon: settings.isCheckingPc
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.black,
+                              ),
+                            )
+                          : const Icon(Icons.link_rounded, size: 18),
+                      label: const Text(
+                        'حفظ وفحص',
+                        style: TextStyle(
+                            fontSize: 13, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: settings.isCheckingPc ? null : _discover,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppTheme.accentCyan,
+                        side: BorderSide(
+                          color: AppTheme.accentCyan.withOpacity(0.5),
+                        ),
+                        padding: const EdgeInsets.symmetric(vertical: 11),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      icon: const Icon(Icons.wifi_find_rounded, size: 18),
+                      label: const Text(
+                        'اكتشاف تلقائي',
+                        style: TextStyle(
+                            fontSize: 13, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (settings.hasPcHost) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    const Icon(Icons.check_circle_rounded,
+                        size: 15, color: AppTheme.accentEmerald),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        settings.pcName.isNotEmpty
+                            ? 'متصل: ${settings.pcName}'
+                            : 'محفوظ: ${settings.pcHost}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: AppTheme.accentEmerald,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // الجودة المفضلة
+        GlassCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Row(
+                children: [
+                  Icon(Icons.high_quality_rounded,
+                      color: AppTheme.accentIndigo, size: 20),
+                  SizedBox(width: 8),
+                  Text(
+                    'الجودة المفضلة',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'تُحدَّد تلقائياً عند تحليل الروابط، ويمكنك تغييرها لكل رابط قبل التنزيل.',
+                style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final value in SettingsProvider.qualityPreferences)
+                    ChoiceChip(
+                      label: Text(
+                        _qualityLabel(value),
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      selected: settings.preferredQuality == value,
+                      onSelected: (_) => settings.setPreferredQuality(value),
+                      selectedColor: AppTheme.accentCyan.withOpacity(0.22),
+                      backgroundColor: Colors.black.withOpacity(0.18),
+                      side: BorderSide(
+                        color: settings.preferredQuality == value
+                            ? AppTheme.accentCyan
+                            : Colors.white.withOpacity(0.08),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // خيارات
+        GlassCard(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Column(
+            children: [
+              SwitchListTile(
+                value: settings.autoPasteClipboard,
+                onChanged: settings.setAutoPasteClipboard,
+                activeTrackColor: AppTheme.accentCyan,
+                secondary: const Icon(Icons.content_paste_rounded,
+                    color: AppTheme.accentCyan, size: 21),
+                title: const Text(
+                  'لصق الرابط تلقائياً',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                ),
+                subtitle: const Text(
+                  'يعرض اقتراحاً عند وجود رابط في الحافظة',
+                  style: TextStyle(fontSize: 11.5),
+                ),
+              ),
+              const Divider(height: 1, indent: 16, endIndent: 16),
+              SwitchListTile(
+                value: settings.autoImportPhotos,
+                onChanged: settings.setAutoImportPhotos,
+                activeTrackColor: AppTheme.accentCyan,
+                secondary: const Icon(Icons.photo_library_rounded,
+                    color: AppTheme.accentIndigo, size: 21),
+                title: const Text(
+                  'استيراد الصور والفيديو إلى المعرض',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                ),
+                subtitle: const Text(
+                  'يُحفظ أيضاً داخل مجلد Osaid File',
+                  style: TextStyle(fontSize: 11.5),
+                ),
+              ),
+              const Divider(height: 1, indent: 16, endIndent: 16),
+              SwitchListTile(
+                value: settings.keepScreenOn,
+                onChanged: settings.setKeepScreenOn,
+                activeTrackColor: AppTheme.accentCyan,
+                secondary: const Icon(Icons.light_mode_rounded,
+                    color: AppTheme.accentAmber, size: 21),
+                title: const Text(
+                  'إبقاء الشاشة مضاءة أثناء التنزيل',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                ),
+                subtitle: const Text(
+                  'يمنع إيقاف التنزيل عند ترك الهاتف',
+                  style: TextStyle(fontSize: 11.5),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // المجلدات
+        GlassCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Row(
+                children: [
+                  Icon(Icons.folder_copy_rounded,
+                      color: AppTheme.accentAmber, size: 20),
+                  SizedBox(width: 8),
+                  Text(
+                    'مجلدات Osaid File',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              _folderRow('الملفات المحمّلة',
+                  'تطبيق «الملفات» ← على iPhone ← Osaid File'),
+              _folderRow('إلى الكمبيوتر',
+                  'انقل نصوصاً وملفات إلى برنامج Osaid File على ويندوز'),
+              _folderRow('من الكمبيوتر',
+                  'ضع الملفات هنا فيظهر زر استيرادها إلى المعرض'),
+              const SizedBox(height: 4),
+              Text(
+                'عدد التنزيلات في السجل: ${provider.tasks.length}',
+                style: const TextStyle(
+                    fontSize: 11.5, color: AppTheme.textSecondary),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // حول
+        GlassCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(9),
+                    decoration: BoxDecoration(
+                      gradient: AppTheme.brandGradient,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(Icons.bolt_rounded,
+                        color: Colors.white, size: 22),
+                  ),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Osaid File',
+                          style: TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.w800),
+                        ),
+                        Text(
+                          'الإصدار 1.0.0',
+                          style: TextStyle(
+                              fontSize: 11.5, color: AppTheme.textSecondary),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'محمّل روابط ونقل ملفات من الكمبيوتر إلى الآيفون. '
+                'يدعم الروابط المباشرة على الجهاز، ويستخدم برنامج Osaid File على الكمبيوتر '
+                'لتشغيل yt-dlp على أكثر من 1800 منصة، مع عرض الجودة والحجم قبل وأثناء التنزيل.',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppTheme.textSecondary,
+                  height: 1.55,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppTheme.accentAmber.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: AppTheme.accentAmber.withOpacity(0.25),
+                  ),
+                ),
+                child: const Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.info_outline_rounded,
+                        size: 16, color: AppTheme.accentAmber),
+                    SizedBox(width: 7),
+                    Expanded(
+                      child: Text(
+                        'لا يدعم Osaid File المحتوى المدفوع المحمي بـ DRM '
+                        '(Netflix وDisney+ وPrime Video وSpotify وShahid وغيرها)، '
+                        'ولا يتجاوز أي قيود حقوق نشر. نزّل فقط ما تملك حق تنزيله.',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: AppTheme.textSecondary,
+                          height: 1.5,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
+      ],
+    );
+  }
+
+  Widget _statusPill(SettingsProvider settings) {
+    final connected = settings.hasPcHost;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: (connected ? AppTheme.accentEmerald : AppTheme.accentAmber)
+            .withOpacity(0.14),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        connected ? 'مرتبط' : 'غير مرتبط',
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
+          color: connected ? AppTheme.accentEmerald : AppTheme.accentAmber,
+        ),
+      ),
+    );
+  }
+
+  Widget _folderRow(String title, String subtitle) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.subdirectory_arrow_right_rounded,
+              size: 16, color: AppTheme.textSecondary),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                      fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
+                Text(
+                  subtitle,
+                  style: const TextStyle(
+                      fontSize: 11, color: AppTheme.textSecondary),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _qualityLabel(String value) {
+    return switch (value) {
+      'best' => 'أفضل جودة',
+      '2160' => '4K',
+      '1440' => '2K',
+      '1080' => '1080p',
+      '720' => '720p',
+      '480' => '480p',
+      'audio' => 'صوت فقط',
+      _ => value,
+    };
+  }
+}

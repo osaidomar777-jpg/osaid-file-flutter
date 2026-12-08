@@ -1,0 +1,103 @@
+name: Build Osaid File (unsigned IPA)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    name: iOS unsigned IPA
+    runs-on: macos-14
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.5'
+          channel: stable
+          cache: true
+
+      - name: Generate iOS project
+        run: |
+          cp lib/main.dart /tmp/osaid_main.dart
+          cp pubspec.yaml /tmp/osaid_pubspec.yaml
+          flutter create --org com.osaidfile --project-name osaid_file --platforms=ios --no-pub .
+          cp /tmp/osaid_main.dart lib/main.dart
+          cp /tmp/osaid_pubspec.yaml pubspec.yaml
+          rm -f test/widget_test.dart
+
+      - name: Apply Osaid File iOS configuration
+        run: |
+          cp ios_bridge/Info.plist ios/Runner/Info.plist
+          cp ios_bridge/Podfile ios/Podfile
+          python3 - <<'PY'
+          import pathlib
+          import re
+
+          pbx = pathlib.Path('ios/Runner.xcodeproj/project.pbxproj')
+          text = pbx.read_text()
+
+          def bundle_id(match):
+              value = match.group(1)
+              new = 'com.osaidfile.bridge.RunnerTests' if 'RunnerTests' in value else 'com.osaidfile.bridge'
+              return 'PRODUCT_BUNDLE_IDENTIFIER = %s;' % new
+
+          text = re.sub(r'PRODUCT_BUNDLE_IDENTIFIER = ([^;]+);', bundle_id, text)
+          pbx.write_text(text)
+
+          # تأكيد إصدار iOS لكل إعدادات المشروع أيضاً.
+          text = pbx.read_text()
+          text = re.sub(r'IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;',
+                        'IPHONEOS_DEPLOYMENT_TARGET = 13.0;', text)
+          pbx.write_text(text)
+          PY
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        continue-on-error: true
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Test
+        run: flutter test
+
+      - name: Build iOS (no codesign)
+        run: flutter build ios --release --no-codesign
+
+      - name: Package unsigned IPA
+        run: |
+          rm -rf Payload OsaidFile-unsigned.ipa
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Osaid File" Payload/Runner.app/Info.plist || true
+          zip -qry OsaidFile-unsigned.ipa Payload
+          ls -lh OsaidFile-unsigned.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: OsaidFile-unsigned-ipa
+          path: OsaidFile-unsigned.ipa
+          retention-days: 30
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: |
+            build/ios/**/*.log
+            ios/Pods/Target Support Files/**/*
+          if-no-files-found: ignore
+          retention-days: 7
