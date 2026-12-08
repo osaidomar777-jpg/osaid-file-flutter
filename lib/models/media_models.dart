@@ -70,7 +70,13 @@ class MediaAnalysis {
     return null;
   }
 
-  String get sizeText => Formatters.bytes(totalBytes);
+  String get sizeText {
+    final preferredBytes = bestVideo?.sizeBytes ??
+        image?.sizeBytes ??
+        bestAudio?.sizeBytes ??
+        totalBytes;
+    return Formatters.bytes(preferredBytes);
+  }
 
   List<QualityOption> get videoOptions =>
       qualities.where((q) => q.kind == QualityKind.video).toList();
