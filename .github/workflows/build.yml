@@ -85,6 +85,10 @@ jobs:
           mkdir -p Payload
           cp -R build/ios/iphoneos/Runner.app Payload/
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Osaid File" Payload/Runner.app/Info.plist || true
+          # تحقق من وجود واجهة البداية داخل الحزمة حتى لا يخرج IPA بشاشة سوداء.
+          /usr/libexec/PlistBuddy -c "Print :UIMainStoryboardFile" Payload/Runner.app/Info.plist
+          test -d Payload/Runner.app/Base.lproj/Main.storyboardc
+          test -d Payload/Runner.app/Base.lproj/LaunchScreen.storyboardc
           zip -qry OsaidFile-unsigned.ipa Payload
           ls -lh OsaidFile-unsigned.ipa
 
