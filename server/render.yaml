@@ -1,0 +1,25 @@
+# Osaid File cloud server — نشر على Render (خطة مجانية)
+# من لوحة Render: New → Web Service → اربط هذا الريبو، وسيقرأ Render
+# هذا الملف تلقائياً. أو أنشئ الخدمة يدوياً بنفس الأوامر أدناه.
+services:
+  - type: web
+    name: osaid-file-cloud
+    env: python
+    plan: free
+    buildCommand: pip install -r server/requirements.txt
+    startCommand: python server/server.py
+    healthCheckPath: /health
+    envVars:
+      # مفتاح API يُولَّد تلقائياً؛ انسخه إلى التطبيق (الإعدادات ← السحابة).
+      - key: OSAID_API_KEY
+        generateValue: true
+      # الخطة المجانية قرصها مؤقت ومحدود؛ 1GB حد عملي آمن للملف الواحد.
+      - key: MAX_FILE_BYTES
+        value: "1073741824"
+      # Cobalt (بديل عند فشل yt-dlp) — معطّل افتراضياً. إن كان لديك
+      # نسخة Cobalt خاصة، ضع رابطها هنا (وليس api.cobalt.tools أبداً)،
+      # ومفتاحها في COBALT_API_KEY إن كانت تتطلبه.
+      - key: COBALT_API_URL
+        value: ""
+      - key: COBALT_API_KEY
+        value: ""

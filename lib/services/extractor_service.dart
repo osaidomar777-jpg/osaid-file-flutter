@@ -13,6 +13,7 @@ import 'storage_service.dart';
 
 /// محرك التحليل في Osaid File:
 /// - عبر برنامج الكمبيوتر (yt-dlp) لكل المنصات مع الجودة والحجم.
+/// - عبر سيرفر السحابة (نفس عقد جسر الكمبيوتر) عند غياب الكمبيوتر.
 /// - على الجهاز: يوتيوب عبر youtube_explode_dart، والروابط المباشرة
 ///   وصفحات HTML عبر محلّل الوسائط المضمّن.
 /// - جسر الكمبيوتر يبقى هو المسار الأقوى للمنصات المحمية، ولا يُكسر.
@@ -29,39 +30,58 @@ class ExtractorService {
         _client = client ?? http.Client(),
         _youtube = youtube;
 
-  Future<MediaAnalysis> analyze(String url, {String? pcHost}) async {
+  /// الترتيب: جسر الكمبيوتر إن كان متصلاً، ثم السحابة إن كانت
+  /// مفعّلة، ثم التحليل على الجهاز. أي مسار ينجح يُرجع نتيجته
+  /// فوراً؛ وإن فشلت الجسور كلها يُجرَّب الجهاز قبل رمي الخطأ.
+  Future<MediaAnalysis> analyze(String url,
+      {String? pcHost, String? cloudHost, String? cloudApiKey}) async {
     final host = pcHost?.trim() ?? '';
+    final cloud = cloudHost?.trim() ?? '';
+    Object? pcError;
+    Object? cloudError;
 
     if (host.isNotEmpty) {
       try {
         final result = await pc.analyze(url, host);
-        final analysis = _fromPc(url, result);
+        final analysis = _fromPc(url, result, bridgeHost: host);
         if (analysis.qualities.isNotEmpty) return analysis;
       } catch (error) {
-        final fallback = await _localOrYouTube(url);
-        if (fallback != null) return fallback;
-        throw Exception(_friendlyPcError(error));
+        pcError = error;
+      }
+    }
+
+    if (cloud.isNotEmpty) {
+      try {
+        final result =
+            await pc.analyze(url, cloud, apiKey: cloudApiKey);
+        final analysis = _fromPc(url, result, bridgeHost: cloud);
+        if (analysis.qualities.isNotEmpty) return analysis;
+      } catch (error) {
+        cloudError = error;
       }
     }
 
     final local = await _localOrYouTube(url);
     if (local != null) return local;
 
+    if (pcError != null) throw Exception(_friendlyPcError(pcError));
+    if (cloudError != null) throw Exception(_friendlyCloudError(cloudError));
+
     if (UrlHelper.isYouTube(url)) {
       throw Exception(
         'تعذّر تحليل رابط يوتيوب على الجهاز.\n'
-        'شغّل برنامج Osaid File على الكمبيوتر المتصل بنفس شبكة Wi-Fi.\n'
-        'افتح الإعدادات ← جسر الكمبيوتر ← «اكتشاف تلقائي» ثم أعد المحاولة.',
+        'فعّل السحابة من الإعدادات، أو شغّل برنامج Osaid File على الكمبيوتر المتصل بنفس شبكة Wi-Fi.\n'
+        'افتح الإعدادات ← السحابة، أو جسر الكمبيوتر ← «اكتشاف تلقائي» ثم أعد المحاولة.',
       );
     }
     if (UrlHelper.isHls(url) || url.toLowerCase().contains('.m3u8')) {
       throw Exception(
-        'هذا الرابط بث HLS ويحتاج برنامج Osaid File على الكمبيوتر لتنزيله.',
+        'هذا الرابط بث HLS ويحتاج سيرفر السحابة أو برنامج Osaid File على الكمبيوتر لتنزيله.',
       );
     }
     throw Exception(
       'تعذر تحليل الرابط.\n'
-      'شغّل برنامج Osaid File على الكمبيوتر على نفس الشبكة، أو الصق رابط ملف مباشر (MP4 / MP3 / صورة).',
+      'فعّل السحابة من الإعدادات، أو شغّل برنامج Osaid File على الكمبيوتر على نفس الشبكة، أو الصق رابط ملف مباشر (MP4 / MP3 / صورة).',
     );
   }
 
@@ -188,7 +208,15 @@ class ExtractorService {
     return '$message\n\nتأكد أن برنامج Osaid File على الكمبيوتر يعمل، وأن الجهازين على نفس شبكة Wi-Fi.';
   }
 
-  MediaAnalysis _fromPc(String url, PcAnalysis result) {
+  String _friendlyCloudError(Object error) {
+    var message = error.toString();
+    if (message.startsWith('Exception: ')) {
+      message = message.substring('Exception: '.length);
+    }
+    return '$message\n\nتأكد أن رابط السحابة صحيح في الإعدادات، وأن مفتاح API (إن كان للسيرفر مفتاح) صحيح.';
+  }
+
+  MediaAnalysis _fromPc(String url, PcAnalysis result, {String? bridgeHost}) {
     final options = <QualityOption>[];
     final title = result.title.trim().isNotEmpty
         ? result.title.trim()
@@ -255,6 +283,7 @@ class ExtractorService {
       qualities: options,
       thumbnailUrl: UrlHelper.thumbnailFor(url),
       viaPC: true,
+      bridgeHost: bridgeHost,
     );
   }
 

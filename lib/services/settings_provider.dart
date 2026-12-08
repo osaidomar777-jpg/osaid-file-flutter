@@ -17,6 +17,10 @@ class SettingsProvider extends ChangeNotifier {
   static const _keyTagAudio = 'osaid.tagAudioFiles';
   static const _keySaveFolder = 'osaid.saveFolderName';
   static const _keyMaxConcurrent = 'osaid.maxConcurrentDownloads';
+  static const _keyCloudHost = 'osaid.cloudHost';
+  static const _keyCloudApiKey = 'osaid.cloudApiKey';
+  static const _keyCloudEnabled = 'osaid.cloudEnabled';
+  static const _keyCloudName = 'osaid.cloudName';
 
   static const List<String> themeModes = ['light', 'dark'];
 
@@ -44,6 +48,12 @@ class SettingsProvider extends ChangeNotifier {
   bool _tagAudioFiles = true;
   String _saveFolderName = '';
   int _maxConcurrentDownloads = 1;
+  // السحابة (سيرفر yt-dlp) — بديل عن الكمبيوتر، تُستخدم عند غيابه.
+  String _cloudHost = '';
+  String _cloudApiKey = '';
+  bool _cloudEnabled = false;
+  String _cloudName = '';
+  bool _isCheckingCloud = false;
 
   bool get loaded => _loaded;
   String get pcHost => _pcHost;
@@ -71,6 +81,24 @@ class SettingsProvider extends ChangeNotifier {
   String get saveFolderName => _saveFolderName;
   /// عدد التنزيلات المتزامنة في الطابور الواحد 1-5 (NimbleClip).
   int get maxConcurrentDownloads => _maxConcurrentDownloads;
+
+  /// السحابة: رابط السيرفر، ومفتاح API الاختياري، والتفعيل، والاسم.
+  String get cloudHost => _cloudHost;
+  String get cloudApiKey => _cloudApiKey;
+  bool get cloudEnabled => _cloudEnabled;
+  String get cloudName => _cloudName;
+  bool get isCheckingCloud => _isCheckingCloud;
+
+  bool get hasCloudHost => _cloudHost.trim().isNotEmpty;
+
+  /// السحابة مفعّلة فعلاً: مفعّلة ورابطها مضبوط.
+  bool get hasCloud => _cloudEnabled && hasCloudHost;
+
+  /// رابط السحابة المضبوط بعد التطبيع (null إن لم يُضبط).
+  String? get effectiveCloudHost => hasCloud ? cloudHost : null;
+
+  /// يعيد رابط السحابة بعد تطبيع PcBridgeService نفسه.
+  String? cloudBase() => PcBridgeService.normalizeBase(_cloudHost);
 
   bool get hasPcHost => _pcHost.trim().isNotEmpty;
 
@@ -111,6 +139,10 @@ class SettingsProvider extends ChangeNotifier {
     if (_maxConcurrentDownloads < 1 || _maxConcurrentDownloads > 5) {
       _maxConcurrentDownloads = 1;
     }
+    _cloudHost = prefs.getString(_keyCloudHost) ?? '';
+    _cloudApiKey = prefs.getString(_keyCloudApiKey) ?? '';
+    _cloudEnabled = prefs.getBool(_keyCloudEnabled) ?? false;
+    _cloudName = prefs.getString(_keyCloudName) ?? '';
     _loaded = true;
     notifyListeners();
   }
@@ -124,6 +156,51 @@ class SettingsProvider extends ChangeNotifier {
       await prefs.remove(_keyPcName);
     }
     notifyListeners();
+  }
+
+  Future<void> setCloudHost(String value) async {
+    _cloudHost = value.trim();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyCloudHost, _cloudHost);
+    if (_cloudHost.isEmpty) {
+      _cloudName = '';
+      await prefs.remove(_keyCloudName);
+    }
+    notifyListeners();
+  }
+
+  Future<void> setCloudApiKey(String value) async {
+    _cloudApiKey = value.trim();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyCloudApiKey, _cloudApiKey);
+    notifyListeners();
+  }
+
+  Future<void> setCloudEnabled(bool value) async {
+    _cloudEnabled = value;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyCloudEnabled, value);
+    notifyListeners();
+  }
+
+  /// يتحقق من سيرفر السحابة المحفوظ ويعيد اسمه عند النجاح.
+  Future<String?> verifyCloud({PcBridgeService? client}) async {
+    if (!hasCloudHost) return null;
+    _isCheckingCloud = true;
+    notifyListeners();
+    final bridge = client ?? PcBridgeService();
+    try {
+      final name = await bridge.ping(_cloudHost, apiKey: _cloudApiKey);
+      if (name != null) {
+        _cloudName = name;
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_keyCloudName, name);
+      }
+      return name;
+    } finally {
+      _isCheckingCloud = false;
+      notifyListeners();
+    }
   }
 
   Future<void> setPreferredQuality(String value) async {

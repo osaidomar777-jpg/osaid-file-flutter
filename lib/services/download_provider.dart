@@ -243,6 +243,8 @@ class DownloadProvider extends ChangeNotifier {
       final analysis = await _extractor.analyze(
         item.url,
         pcHost: settings.pcHost,
+        cloudHost: settings.effectiveCloudHost,
+        cloudApiKey: settings.cloudApiKey,
       );
       if (generation != _analysisGeneration) return;
       item.analysis = analysis;
@@ -266,7 +268,12 @@ class DownloadProvider extends ChangeNotifier {
     item.error = null;
     notifyListeners();
     try {
-      final analysis = await _extractor.analyze(item.url, pcHost: settings.pcHost);
+      final analysis = await _extractor.analyze(
+        item.url,
+        pcHost: settings.pcHost,
+        cloudHost: settings.effectiveCloudHost,
+        cloudApiKey: settings.cloudApiKey,
+      );
       item.analysis = analysis;
       item.state = AnalysisState.ready;
       item.selectedQualityId = settings.pickQualityId(analysis);
@@ -285,7 +292,12 @@ class DownloadProvider extends ChangeNotifier {
     items.insert(0, item);
     notifyListeners();
     try {
-      final analysis = await _extractor.analyze(url, pcHost: settings.pcHost);
+      final analysis = await _extractor.analyze(
+        url,
+        pcHost: settings.pcHost,
+        cloudHost: settings.effectiveCloudHost,
+        cloudApiKey: settings.cloudApiKey,
+      );
       item.analysis = analysis;
       item.state = AnalysisState.ready;
       item.selectedQualityId = settings.pickQualityId(analysis);
@@ -358,8 +370,12 @@ class DownloadProvider extends ChangeNotifier {
   Future<bool> refreshDownloadUrl(
       DownloadTask task, SettingsProvider settings) async {
     try {
-      final analysis =
-          await _extractor.analyze(task.url, pcHost: settings.pcHost);
+      final analysis = await _extractor.analyze(
+        task.url,
+        pcHost: settings.pcHost,
+        cloudHost: settings.effectiveCloudHost,
+        cloudApiKey: settings.cloudApiKey,
+      );
       final match = analysis.qualities.firstWhere(
         (o) => o.kind == task.kind && o.label == task.qualityLabel,
         orElse: () => analysis.qualities.firstWhere(
@@ -456,6 +472,7 @@ class DownloadProvider extends ChangeNotifier {
       extension: chosen.extension,
       headers: chosen.headers,
       pcCode: chosen.pcCode,
+      bridgeHost: analysis.bridgeHost ?? '',
     );
   }
 
@@ -758,12 +775,23 @@ class DownloadProvider extends ChangeNotifier {
     task.totalBytes ??= task.receivedBytes;
   }
 
+  /// تنزيل عبر جسر الكمبيوتر أو سيرفر السحابة — نفس العقد؛
+  /// يُستخدم المضيف الذي حلّل الرابط (bridgeHost في المهمة)،
+  /// فإن لم يُحفظ مضيف عُدنا لجسر الكمبيوتر الحالي.
   Future<void> _downloadViaPc(DownloadTask task, SettingsProvider settings) async {
-    if (!settings.hasPcHost) {
-      throw Exception('جسر الكمبيوتر غير متصل. افتح الإعدادات وشغّل الاكتشاف.');
+    final host = task.bridgeHost.isNotEmpty
+        ? task.bridgeHost
+        : settings.pcHost.trim();
+    if (host.isEmpty) {
+      throw Exception(
+        'جسر الكمبيوتر غير متصل ولا سيرفر سحابة مفعّل. '
+        'افتح الإعدادات وفعّل السحابة أو شغّل الاكتشاف.',
+      );
     }
+    final apiKey =
+        host == settings.effectiveCloudHost ? settings.cloudApiKey : null;
     final originalUrl = task.url;
-    final pcId = await pc.start(originalUrl, task.pcCode!, settings.pcHost);
+    final pcId = await pc.start(originalUrl, task.pcCode!, host, apiKey: apiKey);
     task.pcId = pcId;
 
     final deadline = DateTime.now().add(const Duration(minutes: 45));
@@ -773,10 +801,10 @@ class DownloadProvider extends ChangeNotifier {
     while (true) {
       if (task.cancelled) throw _CancelledException();
       if (DateTime.now().isAfter(deadline)) {
-        throw Exception('انتهت مهلة انتظار الكمبيوتر.');
+        throw Exception('انتهت مهلة انتظار الخادم.');
       }
 
-      final status = await pc.status(pcId, settings.pcHost);
+      final status = await pc.status(pcId, host, apiKey: apiKey);
       if (status.size > 0) {
         task.totalBytes = status.size;
       } else {
@@ -793,7 +821,7 @@ class DownloadProvider extends ChangeNotifier {
       }
       if (status.isFailed) {
         throw Exception(
-          status.error.isNotEmpty ? status.error : 'فشل التنزيل على الكمبيوتر.',
+          status.error.isNotEmpty ? status.error : 'فشل التنزيل عبر الخادم.',
         );
       }
 
@@ -801,7 +829,7 @@ class DownloadProvider extends ChangeNotifier {
       await Future.delayed(const Duration(seconds: 1));
     }
 
-    final response = await pc.openFile(pcId, settings.pcHost);
+    final response = await pc.openFile(pcId, host, apiKey: apiKey);
     final fallbackName = StorageService.sanitizeFileName(
       '${task.title}.${task.extension.isNotEmpty ? task.extension : 'mp4'}',
     );

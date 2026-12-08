@@ -43,3 +43,8 @@ OsaidFile.apk
 # OS
 .DS_Store
 Thumbs.db
+
+# Osaid Cloud server runtime files
+server/downloads/
+server/.venv/
+server/__pycache__/

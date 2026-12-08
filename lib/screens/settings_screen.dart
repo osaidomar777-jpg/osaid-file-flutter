@@ -6,7 +6,7 @@ import '../services/settings_provider.dart';
 import '../theme/app_theme.dart';
 import 'about_screen.dart';
 
-/// إعدادات Osaid File: جسر الكمبيوتر، الجودة المفضلة، وخيارات التنزيل.
+/// إعدادات Osaid File: جسر الكمبيوتر، السحابة، الجودة المفضلة، وخيارات التنزيل.
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
 
@@ -17,6 +17,8 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _hostController;
   late final TextEditingController _folderController;
+  late final TextEditingController _cloudHostController;
+  late final TextEditingController _cloudKeyController;
 
   @override
   void initState() {
@@ -27,12 +29,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _folderController = TextEditingController(
       text: context.read<SettingsProvider>().saveFolderName,
     );
+    _cloudHostController = TextEditingController(
+      text: context.read<SettingsProvider>().cloudHost,
+    );
+    _cloudKeyController = TextEditingController(
+      text: context.read<SettingsProvider>().cloudApiKey,
+    );
   }
 
   @override
   void dispose() {
     _hostController.dispose();
     _folderController.dispose();
+    _cloudHostController.dispose();
+    _cloudKeyController.dispose();
     super.dispose();
   }
 
@@ -66,6 +76,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
         'لم يُعثر على برنامج Osaid File تلقائياً. أدخل عنوان الكمبيوتر يدوياً أو تأكد من الشبكة.',
       );
     }
+  }
+
+  /// يحفظ رابط السحابة ومفتاحها ويختبر الاتصال بها.
+  Future<void> _saveAndCheckCloud() async {
+    final settings = context.read<SettingsProvider>();
+    final host = _cloudHostController.text.trim();
+    await settings.setCloudHost(host);
+    await settings.setCloudApiKey(_cloudKeyController.text.trim());
+    if (host.isEmpty) {
+      _snack('تم فصل سيرفر السحابة.');
+      return;
+    }
+    final name = await settings.verifyCloud();
+    if (!mounted) return;
+    _snack(
+      name != null
+          ? 'تم الاتصال بـ $name'
+          : 'لم يرد سيرفر السحابة على هذا الرابط. تأكد من الرابط ومن مفتاح API إن كان للسيرفر مفتاح.',
+    );
   }
 
   void _snack(String message) {
@@ -234,6 +263,162 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         settings.pcName.isNotEmpty
                             ? 'متصل: ${settings.pcName}'
                             : 'محفوظ: ${settings.pcHost}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: AppTheme.accentEmerald,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // السحابة — بدون كمبيوتر
+        GlassCard(
+          borderColor: settings.hasCloud
+              ? AppTheme.accentEmerald.withOpacity(0.3)
+              : AppTheme.accentIndigo.withOpacity(0.25),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(9),
+                    decoration: BoxDecoration(
+                      color: (settings.hasCloud
+                              ? AppTheme.accentEmerald
+                              : AppTheme.accentIndigo)
+                          .withOpacity(0.14),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(
+                      Icons.cloud_rounded,
+                      color: settings.hasCloud
+                          ? AppTheme.accentEmerald
+                          : AppTheme.accentIndigo,
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text(
+                      'السحابة — بدون كمبيوتر',
+                      style: TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  Switch(
+                    value: settings.cloudEnabled,
+                    onChanged: (value) => settings.setCloudEnabled(value),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'سيرفر Osaid Cloud يحلّل وينزّل الروابط من الإنترنت مباشرة، فيعمل التطبيق بدون كمبيوتر أبداً. '
+                'إن كان مضبوطاً يُستخدم عند غياب الكمبيوتر.',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppTheme.textSecondaryOf(context),
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _cloudHostController,
+                keyboardType: TextInputType.url,
+                enabled: settings.cloudEnabled,
+                style: const TextStyle(fontSize: 13),
+                textDirection: TextDirection.ltr,
+                decoration: InputDecoration(
+                  hintText: 'https://osaid-cloud.onrender.com',
+                  hintStyle: TextStyle(
+                    color: AppTheme.textSecondaryOf(context).withOpacity(0.55),
+                    fontSize: 12.5,
+                  ),
+                  prefixIcon: const Icon(Icons.cloud_queue_rounded, size: 20),
+                  filled: true,
+                  fillColor: AppTheme.fieldFillOf(context),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+                onSubmitted: (_) => _saveAndCheckCloud(),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _cloudKeyController,
+                enabled: settings.cloudEnabled,
+                obscureText: true,
+                style: const TextStyle(fontSize: 13),
+                textDirection: TextDirection.ltr,
+                decoration: InputDecoration(
+                  hintText: 'مفتاح API (اختياري)',
+                  hintStyle: TextStyle(
+                    color: AppTheme.textSecondaryOf(context).withOpacity(0.55),
+                    fontSize: 12.5,
+                  ),
+                  prefixIcon: const Icon(Icons.key_rounded, size: 20),
+                  filled: true,
+                  fillColor: AppTheme.fieldFillOf(context),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+                onSubmitted: (_) => _saveAndCheckCloud(),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: settings.isCheckingCloud || !settings.cloudEnabled
+                      ? null
+                      : _saveAndCheckCloud,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppTheme.accentIndigo,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 11),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: settings.isCheckingCloud
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.cloud_done_rounded, size: 18),
+                  label: const Text(
+                    'اختبار الاتصال',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+              if (settings.hasCloudHost) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    const Icon(Icons.check_circle_rounded,
+                        size: 15, color: AppTheme.accentEmerald),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        settings.cloudName.isNotEmpty
+                            ? 'متصل: ${settings.cloudName}'
+                            : 'محفوظ: ${settings.cloudHost}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(

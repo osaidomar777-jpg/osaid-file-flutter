@@ -1,0 +1,3 @@
+# Osaid File cloud server — yt-dlp فقط (السيرفر نفسه بمكتبة Python القياسية).
+# ثبّت أحدث إصدار مستقر: pip install -U yt-dlp
+yt-dlp

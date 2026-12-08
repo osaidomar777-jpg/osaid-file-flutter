@@ -50,6 +50,11 @@ class MediaAnalysis {
   final String? caption;
   final bool viaPC;
 
+  /// مضيف الجسر الذي حلّل هذا الرابط (كمبيوتر أو سحابة)، أو null
+  /// إن كان التحليل على الجهاز. يُستخدم عند التنزيل ليعرف التطبيق
+  /// من أي خادم يجلب الملف — لا يُحفظ إلا في المهمة.
+  final String? bridgeHost;
+
   const MediaAnalysis({
     required this.url,
     required this.title,
@@ -59,6 +64,7 @@ class MediaAnalysis {
     this.thumbnailUrl,
     this.caption,
     this.viaPC = false,
+    this.bridgeHost,
   });
 
   int? get totalBytes {
@@ -245,6 +251,10 @@ class DownloadTask {
   String? pcId;
   int? pcCode;
 
+  /// مضيف الجسر (كمبيوتر أو سحابة) الذي يملك هذا التنزيل؛ فارغ
+  /// للتنزيل المباشر وللمهام القديمة (تعود حينها لجسر الكمبيوتر).
+  String bridgeHost;
+
   DownloadTask({
     required this.id,
     required this.url,
@@ -269,6 +279,7 @@ class DownloadTask {
     this.remoteProgress = 0,
     this.pcId,
     this.pcCode,
+    this.bridgeHost = '',
   });
 
   double get progress {
@@ -310,6 +321,7 @@ class DownloadTask {
         'headers': headers,
         'pcCode': pcCode,
         'paused': paused,
+        'bridgeHost': bridgeHost,
       };
 
   factory DownloadTask.fromJson(Map<String, dynamic> json) {
@@ -349,6 +361,7 @@ class DownloadTask {
           const {},
       pcCode: (json['pcCode'] as num?)?.toInt(),
       paused: json['paused'] as bool? ?? false,
+      bridgeHost: json['bridgeHost'] as String? ?? '',
     );
   }
 }

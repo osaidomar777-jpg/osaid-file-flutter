@@ -88,12 +88,14 @@ class PcBridgeService {
   }
 
   /// يتحقق من الخادم ويعيد اسم الكمبيوتر إن كان جسر Osaid File.
-  Future<String?> ping(String host) async {
+  /// مفتاح API اختياري: يُرسل في هيدر X-Osaid-Key لسيرفر السحابة.
+  Future<String?> ping(String host, {String? apiKey}) async {
     final base = normalizeBase(host);
     if (base == null) return null;
     try {
       final response = await _client
-          .get(Uri.parse('$base/api/ping'))
+          .get(Uri.parse('$base/api/ping'),
+              headers: _keyHeaders(apiKey))
           .timeout(const Duration(seconds: 4));
       if (response.statusCode != 200) return null;
       final text = response.body;
@@ -104,6 +106,11 @@ class PcBridgeService {
       return null;
     }
   }
+
+  Map<String, String> _keyHeaders(String? apiKey) =>
+      apiKey != null && apiKey.trim().isNotEmpty
+          ? {'X-Osaid-Key': apiKey.trim()}
+          : const {};
 
   /// البحث التلقائي عن برنامج Osaid File على نفس شبكة Wi-Fi.
   static Future<String?> discover({Duration timeout = const Duration(seconds: 3)}) async {
@@ -144,13 +151,14 @@ class PcBridgeService {
   }
 
   /// تحليل رابط على الكمبيوتر عبر yt-dlp.
-  Future<PcAnalysis> analyze(String url, String host) async {
+  /// يعمل مع سيرفر السحابة أيضاً بنفس العقد (يُمرَّر apiKey عندها).
+  Future<PcAnalysis> analyze(String url, String host, {String? apiKey}) async {
     final base = normalizeBase(host);
     if (base == null) throw Exception('عنوان جسر الكمبيوتر غير صالح.');
     final response = await _client
         .post(
           Uri.parse('$base/api/downloads/analyze'),
-          headers: {'Content-Type': 'text/plain; charset=utf-8'},
+          headers: {'Content-Type': 'text/plain; charset=utf-8', ..._keyHeaders(apiKey)},
           body: url,
         )
         .timeout(const Duration(seconds: 90));
@@ -187,14 +195,14 @@ class PcBridgeService {
   }
 
   /// يبدأ تنزيلاً على الكمبيوتر ويعيد معرّف المهمة.
-  Future<String> start(String url, int quality, String host) async {
+  Future<String> start(String url, int quality, String host, {String? apiKey}) async {
     final base = normalizeBase(host);
     if (base == null) throw Exception('عنوان جسر الكمبيوتر غير صالح.');
     final form = 'url=${Uri.encodeQueryComponent(url)}&quality=$quality';
     final response = await _client
         .post(
           Uri.parse('$base/api/downloads/start'),
-          headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+          headers: {'Content-Type': 'application/x-www-form-urlencoded', ..._keyHeaders(apiKey)},
           body: form,
         )
         .timeout(const Duration(seconds: 25));
@@ -211,11 +219,12 @@ class PcBridgeService {
     return id;
   }
 
-  Future<PcStatus> status(String id, String host) async {
+  Future<PcStatus> status(String id, String host, {String? apiKey}) async {
     final base = normalizeBase(host);
     if (base == null) throw Exception('عنوان جسر الكمبيوتر غير صالح.');
     final response = await _client
-        .get(Uri.parse('$base/api/downloads/status?id=${Uri.encodeQueryComponent(id)}'))
+        .get(Uri.parse('$base/api/downloads/status?id=${Uri.encodeQueryComponent(id)}'),
+            headers: _keyHeaders(apiKey))
         .timeout(const Duration(seconds: 15));
 
     final decoded = _decodeJson(response.body);
@@ -231,13 +240,13 @@ class PcBridgeService {
   }
 
   /// يفتح الملف النهائي من الكمبيوتر كتيار بيانات مع تقدّم القراءة.
-  Future<http.StreamedResponse> openFile(String id, String host) async {
+  Future<http.StreamedResponse> openFile(String id, String host, {String? apiKey}) async {
     final base = normalizeBase(host);
     if (base == null) throw Exception('عنوان جسر الكمبيوتر غير صالح.');
     final request = http.Request(
       'GET',
       Uri.parse('$base/api/downloads/file?id=${Uri.encodeQueryComponent(id)}'),
-    );
+    )..headers.addAll(_keyHeaders(apiKey));
     final response = await _client.send(request);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw Exception('الملف غير جاهز على الكمبيوتر بعد.');
